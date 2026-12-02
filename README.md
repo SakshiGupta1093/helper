@@ -7,8 +7,8 @@ window, tracks the application in Notion, and handles email verification codes.
 Claude Code does the thinking (tailoring, deciding answers). The Python scripts here only
 do mechanical work, and none of them call an LLM API.
 
-> Status: Phase 0 (setup). The `/tailor`, `/apply`, and `/log` commands arrive in later
-> phases.
+> Status: Phase 1. `/tailor` works (scrape, eligibility check, tailored resume, QA).
+> `/apply` and `/log` arrive in later phases.
 
 ## Setup
 
@@ -107,6 +107,30 @@ See what's saved (values are never shown):
 ```powershell
 .venv\Scripts\python src\doctor.py
 ```
+
+## Usage
+
+In Claude Code, from this folder:
+
+```text
+/tailor <job URL>            scrape the posting, check eligibility, build a tailored resume
+/tailor <pasted description> same, from text you paste
+```
+
+The first time a site needs a login, sign in once in the helper Chrome window; the
+`browser_profile/` folder keeps you signed in.
+
+The scripts behind it can also run on their own:
+
+```powershell
+.venv\Scripts\python src\browser.py start                 # open helper's Chrome window
+.venv\Scripts\python src\scrape.py "<job URL>"            # save a posting into jobs\<job_id>\
+.venv\Scripts\python src\build_resume.py jobs\<job_id>\<file>.tex   # compile + QA report
+.venv\Scripts\python src\past_resumes.py list             # resumes available to start from
+```
+
+`build_resume.py` reads optional private rules from `profile/qa_rules.yaml`
+(`required_text`, `forbidden_sections`, `published_papers`, `max_gap_spread_pt`).
 
 ## Privacy
 

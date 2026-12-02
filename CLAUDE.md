@@ -15,8 +15,17 @@ Decisions that override the spec (private, gitignored):
 - Form answers: `profile/answers.yaml`. Never invent an answer that isn't there.
 
 ## Layout
-- `src/` scripts. `src/creds.py` (secrets), `src/doctor.py` (health check),
-  `src/setup_templates.py` (builds `templates/` from `resume_format.md`).
+- `src/` scripts:
+  - `browser.py` opens/attaches to helper's Chrome (CDP on 127.0.0.1:9333, profile in
+    `browser_profile/`). `attach()` is the context manager other scripts use.
+  - `scrape.py` saves a posting to `jobs/<job_id>/` (jd.md, meta.json, page_text.txt,
+    posting.png); JSON-LD first, then scored page sections; flags duplicates.
+  - `build_resume.py` compiles + QA (FAIL = must fix, WARN = layout hints); private rules
+    in `profile/qa_rules.yaml`.
+  - `past_resumes.py` add/list for `profile/past_resumes/index.csv`.
+  - `creds.py` (secrets), `doctor.py` (health check), `tools.py` (finds pdflatex),
+    `setup_templates.py` (builds `templates/` from `resume_format.md`).
+- `.claude/commands/tailor.md` is the `/tailor` workflow.
 - `profile/` personal data and rules. `profile/past_resumes/` + `index.csv` hold prior
   tailored resumes to start from.
 - `templates/` LaTeX templates (generated, gitignored).
@@ -34,8 +43,9 @@ Decisions that override the spec (private, gitignored):
 - Commit and push at the end of each phase, after the user OKs it.
 
 ## Status
-- Phase 0 (setup): built and verified (MiKTeX 25.12 per-user install, template compiles
-  to 1 page with no errors/Overfull, ligature words extract intact). Waiting on the
-  user's OK to commit and push.
+- Phase 0 (setup): done and pushed.
+- Phase 1 (`/tailor`): built and pushed. Scraper tested on an embedded Greenhouse posting
+  and a Workday posting; QA tested on a rebuilt example and a deliberately broken copy.
+  Next: the user tests `/tailor` on 3 real postings (SWE, ML, Data) before Phase 2a.
 - PDF QA uses PyMuPDF (pip) instead of Poppler: page count, `get_text()` for wrapping and
   ATS checks, `get_pixmap(dpi=90)` for `preview.png`.
