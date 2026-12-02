@@ -1,0 +1,10 @@
+#!/bin/sh
+# Blocks commits that contain a saved secret or personal details, or files from
+# private folders (profile/, jobs/, templates/, tracker/, browser_profile/).
+# See src/creds.py scan-staged. Enabled with: git config core.hooksPath .githooks
+PY=".venv/Scripts/python.exe"
+if [ ! -f "$PY" ]; then
+  echo "pre-commit: .venv is missing, so the secret scan can't run. Commit blocked."
+  exit 1
+fi
+exec "$PY" src/creds.py scan-staged

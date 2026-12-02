@@ -1,0 +1,31 @@
+# Personal data: never commit (the repo is public)
+profile/
+jobs/
+templates/
+tracker/
+browser_profile/
+
+# Secrets (helper keeps real secrets in Windows Credential Manager, but just in case)
+.env
+*.secret
+credentials.json
+token.json
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.synctex.gz
+
+# Editor / OS
+.vscode/
+Thumbs.db
+.DS_Store
+
+# Claude Code local settings (shared settings.json IS committed)
+.claude/settings.local.json

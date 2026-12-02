@@ -1,0 +1,8 @@
+# Browser automation (attaches to a normal Chrome window over CDP; no bundled browser needed)
+playwright==1.65.3
+# Reads profile/answers.yaml
+PyYAML==6.0.4
+# Stores secrets in Windows Credential Manager
+keyring==25.7.0
+# Resume QA: page count, text extraction, PNG preview (replaces Poppler)
+pymupdf==2.2

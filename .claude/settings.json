@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/Scripts/python.exe src/*)",
+      "Bash(.venv/Scripts/python src/*)",
+      "PowerShell(.venv\\Scripts\\python.exe src\\*)",
+      "PowerShell(.venv\\Scripts\\python src\\*)",
+      "PowerShell(.venv/Scripts/python.exe src/*)",
+      "PowerShell(.venv/Scripts/python src/*)",
+      "Bash(pdflatex *)",
+      "PowerShell(pdflatex *)"
+    ]
+  }
+}
