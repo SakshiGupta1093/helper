@@ -13,13 +13,15 @@ from __future__ import annotations
 import random
 import re
 import time
+from urllib.parse import urljoin
 
 from platforms import FillError
 
 NAME = "greenhouse"
 FORM_FRAME = re.compile(r"greenhouse\.io/(embed/job_app|[^/?#]+/jobs/\d+)", re.I)
 FORM_MARKERS = "#first_name, #email, #application-form, #application_form"
-APPLY_BUTTON = re.compile(r"^\s*apply( now| for this job| to this job)?\s*$", re.I)
+# Symbols around the words are allowed (">_ APPLY NOW", "Apply now →").
+APPLY_BUTTON = re.compile(r"^[^a-z0-9]*apply( now| here| (for|to) this (job|role|position))?[^a-z0-9]*$", re.I)
 CONFIRM = re.compile(r"thank you for applying|thanks for applying|application (has been |was )?(submitted|received)"
                      r"|we('ve| have) received your application|your application has been", re.I)
 SEARCH_BOX = re.compile(r"location|\bcity\b|school|university|college", re.I)
@@ -212,21 +214,65 @@ def _no_smooth_scroll(page, frame) -> None:
             pass
 
 
-def open_form(page):
-    frame = find_form(page, timeout_s=8)
-    if frame is None:
-        for f in [page.main_frame, *page.frames]:
-            for loc in (f.get_by_role("button", name=APPLY_BUTTON), f.get_by_role("link", name=APPLY_BUTTON)):
+def _follow_apply(page):
+    """Click (or follow) the first visible Apply button/link, then look for the form.
+    Career sites often have a hidden "Apply now" (mobile header) before the visible ones,
+    and some put the Greenhouse form on a separate apply page."""
+    for f in [page.main_frame, *page.frames]:
+        # Match the visible text: accessible names can carry icon labels ("Apply now Arrow").
+        for sel in ("a", "button, [role=button]"):
+            loc = f.locator(sel).filter(has_text=APPLY_BUTTON)
+            try:
+                count = min(loc.count(), 8)
+            except Exception:  # noqa: BLE001
+                continue
+            for i in range(count):
+                el = loc.nth(i)
                 try:
-                    if loc.count() and loc.first.is_visible():
-                        loc.first.click()
-                        pause(1.0, 2.0)
-                        frame = find_form(page, timeout_s=15)
-                        break
+                    if not el.is_visible():
+                        continue
+                    href = el.get_attribute("href") if sel == "a" else None
+                    if href and not href.startswith(("#", "javascript:")):
+                        page.goto(urljoin(f.url, href), wait_until="domcontentloaded", timeout=60000)
+                    else:
+                        el.click(timeout=8000)
                 except Exception:  # noqa: BLE001
                     continue
-            if frame:
-                break
+                pause(1.0, 2.0)
+                frame = find_form(page, timeout_s=20)
+                if frame:
+                    return frame
+    return None
+
+
+FRAME_CLIPPED_JS = """(e) => {
+  for (let p = e; p; p = p.parentElement) {
+    const s = getComputedStyle(p), r = p.getBoundingClientRect();
+    if (s.display === 'none' || s.visibility === 'hidden') return true;
+    if (r.height < 50 || r.width < 50) return true;   // e.g. a height-0, overflow-hidden wrapper
+  }
+  return false;
+}"""
+
+
+def _frame_shown(frame) -> bool:
+    """An embedded form can sit in a collapsed wrapper until "Apply" is clicked. Fields inside
+    it still look visible from within the frame, so check the iframe element in the page."""
+    if frame.parent_frame is None:
+        return True
+    try:
+        return not frame.frame_element().evaluate(FRAME_CLIPPED_JS)
+    except Exception:  # noqa: BLE001  (detached or cross-process quirk: don't block on it)
+        return True
+
+
+def open_form(page):
+    frame = find_form(page, timeout_s=8)
+    if frame is None or not _frame_shown(frame):
+        frame = _follow_apply(page) or frame
+    if frame and not _frame_shown(frame):
+        raise FillError("the application form is collapsed or hidden on the page (an Apply button "
+                        "may need a click); helper never fills a form a person can't see")
     if frame:
         _no_smooth_scroll(page, frame)
     return frame
@@ -309,16 +355,30 @@ def _pick_with_keys(frame, inp, key: str, idx: int) -> None:
     inp.press("Enter")
 
 
+def _clear_typed(inp) -> None:
+    # Only clear typed text: on an empty multi-select input, fill("") sends Delete, which
+    # removes the last chosen chip.
+    if inp.input_value():
+        inp.fill("")
+
+
+MULTI_CHIPS_JS = """(key) => {
+  const el = document.getElementById(key);
+  const ctl = el && el.closest('.select__control');
+  return ctl ? [...ctl.querySelectorAll('.select__multi-value__label')].map(e => e.innerText.trim()) : [];
+}"""
+
+
 def _choose(frame, key: str, want: str, is_async: bool) -> str:
     inp = frame.locator(f'[id="{key}"]')
     inp.focus()
     pause(0.15, 0.4)
-    inp.fill("")
+    _clear_typed(inp)
     inp.press_sequentially(want if is_async else want[:30], delay=random.randint(35, 80))
     texts = _wait_options(frame, key, 8 if is_async else 2.5)
     idx = best_match(texts, want) if texts else None
     if idx is None and not is_async:  # the typed filter hid it; look at the full list
-        inp.fill("")
+        _clear_typed(inp)
         if not _wait_options(frame, key, 0.6):
             _open_menu(inp)
         texts = _wait_options(frame, key, 2)
@@ -394,10 +454,21 @@ def apply_answer(frame, field: dict, answer: dict) -> str:
     if kind == "combobox":
         wants = answer.get("values") or [answer.get("value", "")]
         chosen = []
+        # A re-run must not re-pick: chosen options drop out of a multi-select's list.
+        have = frame.evaluate(MULTI_CHIPS_JS, field["key"]) if field.get("multi") else []
         for want in wants:
             if not want:
                 raise FillError("dropdown needs 'value'")
+            idx = best_match(have, want) if have else None
+            if idx is not None:
+                chosen.append(have[idx])
+                continue
             chosen.append(_choose(frame, field["key"], want, field.get("async", False)))
+        if field.get("multi") and len(chosen) > 1:
+            chips = frame.evaluate(MULTI_CHIPS_JS, field["key"])
+            missing = [c for c in chosen if c not in chips]
+            if missing:
+                raise FillError(f"multi-select shows {chips} after choosing {chosen}; missing {missing}")
         return ", ".join(chosen)
 
     if kind == "select":

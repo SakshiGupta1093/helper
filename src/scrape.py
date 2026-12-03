@@ -33,7 +33,9 @@ JOBS = ROOT / "jobs"
 INDEX = ROOT / "profile" / "past_resumes" / "index.csv"
 
 PLATFORMS = [
-    ("greenhouse", r"greenhouse\.io"),
+    # gh_jid is Greenhouse's job id: company career sites that link it embed a Greenhouse
+    # form, sometimes one page further on (fill.py clicks "Apply" to reach it).
+    ("greenhouse", r"greenhouse\.io|[?&]gh_jid=\d"),
     ("workday", r"myworkdayjobs\.com|myworkdaysite\.com|\.workday\.com"),
     ("icims", r"icims\.com"),
     ("lever", r"lever\.co"),
@@ -104,7 +106,9 @@ def company_from_url(url: str, platform: str) -> str | None:
     if platform == "greenhouse":
         if "for" in q:
             return q["for"][0]
-        if parts and parts[0] not in ("embed", "jobs"):
+        # Only Greenhouse's own hosts put the board name in the path; a company career
+        # site with ?gh_jid= has paths like /careers/job/.
+        if "greenhouse.io" in host and parts and parts[0] not in ("embed", "jobs"):
             return parts[0]
     elif platform == "workday":
         return host.split(".")[0]

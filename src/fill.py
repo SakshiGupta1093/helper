@@ -270,8 +270,9 @@ def cmd_apply(job_id: str, page_no: int) -> int:
         handler, page, frame = form_for(ctx, folder, meta)
         for ans in plan.get("answers", []):
             field = by_key.get(ans.get("key"))
-            if field is None and "file" in ans and attached(frame, ans["file"]):
-                # Upload inputs are replaced by a file chip, so re-extracting drops them.
+            if "file" in ans and attached(frame, ans["file"]):
+                # Upload inputs are replaced by a file chip (so re-extracting drops them, and a
+                # fields file from before the upload points at an input that is gone).
                 results.append({"key": ans["key"], "ok": True, "detail": "already attached"})
                 continue
             if field is None:

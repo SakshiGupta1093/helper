@@ -63,6 +63,8 @@ Decisions that override the spec (private, gitignored):
   in the local CSV, never in Notion. Next: Phase 2b (Workday).
 - Greenhouse notes: pages with smooth scrolling or shifting layout stall Playwright clicks,
   so dropdowns, checkboxes, and submit use the keyboard; cross-site form iframes need
-  scroll-and-stitch screenshots.
+  scroll-and-stitch screenshots. Company career sites with `?gh_jid=` links count as
+  Greenhouse: `fill.py` follows the visible Apply button and refuses a form that is still
+  collapsed or hidden on the page. Multi-select dropdowns are verified after filling.
 - PDF QA uses PyMuPDF (pip) instead of Poppler: page count, `get_text()` for wrapping and
   ATS checks, `get_pixmap(dpi=90)` for `preview.png`.
