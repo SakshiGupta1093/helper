@@ -109,19 +109,26 @@ def stitch(parts: list[Path], out: Path) -> None:
     canvas.save(str(out))
 
 
+# Cookie banners (e.g. OneTrust) force `visibility: visible !important`, so hide with
+# !important, and use opacity too, which child elements can't override.
 HIDE_PINNED_JS = """(form) => {
   const hidden = [];
   for (const el of document.querySelectorAll('body *')) {
     const pos = getComputedStyle(el).position;
     if ((pos === 'fixed' || pos === 'sticky') && !el.contains(form)) {
-      hidden.push([el, el.style.visibility]);
-      el.style.visibility = 'hidden';
+      const old = ['visibility', 'opacity'].map(p => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
+      hidden.push([el, old]);
+      el.style.setProperty('visibility', 'hidden', 'important');
+      el.style.setProperty('opacity', '0', 'important');
     }
   }
   window.__helperHidden = hidden;
 }"""
-RESTORE_PINNED_JS = """() => { for (const [el, v] of window.__helperHidden || []) el.style.visibility = v;
-                               window.__helperHidden = []; }"""
+RESTORE_PINNED_JS = """() => {
+  for (const [el, old] of window.__helperHidden || [])
+    for (const [p, v, prio] of old) v ? el.style.setProperty(p, v, prio) : el.style.removeProperty(p);
+  window.__helperHidden = [];
+}"""
 
 
 def frame_screenshot(page, frame, path: Path) -> bool:
@@ -241,6 +248,15 @@ def resolve_file(path: str) -> str:
     return str(p)
 
 
+def attached(frame, path: str) -> bool:
+    """True if the form already shows this file's name (an uploaded file chip)."""
+    try:
+        text = frame.evaluate("() => document.body ? document.body.innerText : ''")
+    except Exception:  # noqa: BLE001
+        return False
+    return Path(path).name in text
+
+
 def cmd_apply(job_id: str, page_no: int) -> int:
     folder = job_dir(job_id)
     meta = load_json(folder / "meta.json")
@@ -254,6 +270,10 @@ def cmd_apply(job_id: str, page_no: int) -> int:
         handler, page, frame = form_for(ctx, folder, meta)
         for ans in plan.get("answers", []):
             field = by_key.get(ans.get("key"))
+            if field is None and "file" in ans and attached(frame, ans["file"]):
+                # Upload inputs are replaced by a file chip, so re-extracting drops them.
+                results.append({"key": ans["key"], "ok": True, "detail": "already attached"})
+                continue
             if field is None:
                 results.append({"key": ans.get("key"), "ok": False, "detail": "not in fields file; re-extract"})
                 continue
@@ -298,9 +318,25 @@ def cmd_check(job_id: str, page_no: int) -> int:
     return 1 if empty else 0
 
 
+def confirm_frame(page, text: str):
+    """The embedded frame showing the confirmation text, if any. A full-page shot leaves
+    cross-site iframes blank, so the confirmation must be captured from its frame."""
+    for f in page.frames:
+        if f == page.main_frame:
+            continue
+        try:
+            body = f.evaluate("() => document.body ? document.body.innerText : ''") or ""
+        except Exception:  # noqa: BLE001
+            continue
+        if text and text.lower() in body.lower():
+            return f
+    return None
+
+
 def finish(job_id: str, folder: Path, page, handler, outcome: dict) -> int:
-    name = "confirmation.png" if outcome["status"] == "confirmed" else f"submit_{outcome['status']}.png"
-    frame = handler.find_form(page, timeout_s=2) if outcome["status"] != "confirmed" else None
+    confirmed = outcome["status"] == "confirmed"
+    name = "confirmation.png" if confirmed else f"submit_{outcome['status']}.png"
+    frame = confirm_frame(page, outcome.get("detail", "")) if confirmed else handler.find_form(page, timeout_s=2)
     screenshot(page, folder / name, frame)
     run = load_json(folder / "run.json", {}) or {}
     run.setdefault("attempts", []).append({"at": datetime.now().isoformat(timespec="seconds"), **outcome})

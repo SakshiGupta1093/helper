@@ -5,7 +5,8 @@ argument-hint: <job URL>
 
 Apply to: $ARGUMENTS
 
-Follow `CLAUDE.md` and `profile/helper_decisions.md` (they override the spec). Work without
+Follow `CLAUDE.md` and `profile/helper_decisions.md` (they override the spec).
+`notion.py --add-note` notes stay in the local CSV backup; they never go to Notion. Work without
 narrating each step. Stop only where a step says to. Scripts run as
 `.venv\Scripts\python src\<script>.py`.
 
@@ -14,7 +15,7 @@ Run `fill.py runs`. If the posting's platform has fewer than 3 submitted runs, t
 **review run**: get an OK on the resume (step 3) and stop before submit (step 7).
 Otherwise it's an **auto run**: no resume OK, no pre-submit wait.
 If `fill.py` doesn't support the platform yet (only Greenhouse today), do steps 1 to 3,
-then tell the user the form needs filling by hand and note that in Notion.
+then tell the user the form needs filling by hand and record that with `--add-note`.
 
 ## 1. Scrape, duplicates, eligibility
 - Do `/tailor` step 1: scrape, read `jd.md`, `page_text.txt`, and the meta, and fix the
@@ -65,6 +66,8 @@ The format is in `fill.py`'s docstring. Use each field's `key`.
   the JD and the tailored resume. Follow the no-fabrication rules and use no em dashes.
 - **Uploads:**
   - Resume: always the tailored PDF in `jobs/<job_id>/`.
+  - Transcripts and other documents: the files under `documents` in `answers.yaml`,
+    following its rules. If a required upload isn't there, ask.
   - Required cover letter: write one from `templates/cover_letter_template.tex` and the
     cover letter rules in `resume_format.md`, build it with
     `build_resume.py --cover jobs\<job_id>\<cover>.tex`, and upload the PDF.

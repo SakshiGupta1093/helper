@@ -8,6 +8,8 @@
 
 Column names, status values, and the database id come from profile/tracker.yaml (private).
 Every change goes to tracker/applications.csv first, so nothing is lost if Notion is down.
+Notes (--note/--add-note) are written to Notion only if tracker.yaml maps a `note` column;
+otherwise they stay in the CSV.
 The token comes from Windows Credential Manager and is never printed.
 """
 
@@ -140,7 +142,8 @@ def properties(cfg: dict, row: dict, resume_upload_id: str | None) -> dict:
         p[c["applied_at"]] = {"select": {"name": row["applied_at"]}}
     if row.get("applied_date"):
         p[c["applied_date"]] = {"date": {"start": row["applied_date"]}}
-    p[c["note"]] = {"rich_text": rich(row.get("note", ""))}
+    if c.get("note"):  # notes stay in the CSV unless tracker.yaml maps a Note column
+        p[c["note"]] = {"rich_text": rich(row.get("note", ""))}
     if resume_upload_id:
         p[c["resume"]] = {"files": [{"type": "file_upload", "file_upload": {"id": resume_upload_id},
                                      "name": Path(row["resume_file"]).name}]}
