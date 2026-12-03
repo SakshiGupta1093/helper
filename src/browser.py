@@ -8,6 +8,7 @@ step in, and logins persist across runs.
     .venv\\Scripts\\python src\\browser.py start            open the window (no-op if already open)
     .venv\\Scripts\\python src\\browser.py status           is it running? list open tabs
     .venv\\Scripts\\python src\\browser.py open <url>       open a URL in a new tab
+    .venv\\Scripts\\python src\\browser.py close <text>     close tabs whose URL contains <text>
 """
 
 from __future__ import annotations
@@ -97,10 +98,34 @@ def attach():
         pw.stop()  # drops the connection only; Chrome keeps running
 
 
-def list_tabs() -> list[dict]:
+def _pages() -> list[dict]:
     with urllib.request.urlopen(f"{CDP_URL}/json/list", timeout=5) as r:
-        tabs = json.load(r)
-    return [{"title": t.get("title", ""), "url": t.get("url", "")} for t in tabs if t.get("type") == "page"]
+        return [t for t in json.load(r) if t.get("type") == "page"]
+
+
+def list_tabs() -> list[dict]:
+    return [{"title": t.get("title", ""), "url": t.get("url", "")} for t in _pages()]
+
+
+def close_page(page) -> bool:
+    """Close a finished application's tab, so the tabs left open are the ones that need the
+    user. The last tab is blanked instead, because closing it would quit Chrome."""
+    if len(page.context.pages) > 1:
+        page.close()
+        return True
+    page.goto("about:blank")
+    return False
+
+
+def close_tabs(match: str) -> list[str]:
+    """Close every tab whose URL contains `match`, keeping at least one tab open."""
+    tabs = _pages()
+    hits = [t for t in tabs if match in t.get("url", "")]
+    if len(hits) == len(tabs):
+        hits = hits[1:]
+    for t in hits:
+        urllib.request.urlopen(f"{CDP_URL}/json/close/{t['id']}", timeout=5).close()
+    return [t.get("url", "") for t in hits]
 
 
 def main() -> int:
@@ -116,6 +141,12 @@ def main() -> int:
             print("Chrome is running. Open tabs:")
             for t in list_tabs():
                 print(f"  - {t['title'][:60]}  {t['url'][:100]}")
+        elif cmd == "close" and len(sys.argv) > 2:
+            if not is_running():
+                print("Chrome (helper profile) is not running.")
+                return 1
+            closed = close_tabs(sys.argv[2])
+            print(f"Closed {len(closed)} tab(s)." + "".join(f"\n  - {u[:100]}" for u in closed))
         elif cmd == "open" and len(sys.argv) > 2:
             with attach() as ctx:
                 page = ctx.new_page()

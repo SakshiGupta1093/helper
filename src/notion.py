@@ -3,13 +3,18 @@
     .venv\\Scripts\\python src\\notion.py check                     token, database, and columns all OK?
     .venv\\Scripts\\python src\\notion.py find --company "Acme" [--url URL]   rows already tracked
     .venv\\Scripts\\python src\\notion.py upsert <job_id> [--status in_progress|not_submitted|applied]
-            [--note TEXT | --add-note TEXT] [--applied-date today|YYYY-MM-DD] [--resume <pdf>]
-    .venv\\Scripts\\python src\\notion.py sync                      push rows that didn't reach Notion
+            [--note TEXT | --add-note TEXT] [--need TEXT] [--applied-date today|YYYY-MM-DD] [--resume <pdf>]
+    .venv\\Scripts\\python src\\notion.py sync                      push rows that didn't reach Notion; pick up
+                                                                rows the user marked Applied herself
 
 Column names, status values, and the database id come from profile/tracker.yaml (private).
 Every change goes to tracker/applications.csv first, so nothing is lost if Notion is down.
 Notes (--note/--add-note) are written to Notion only if tracker.yaml maps a `note` column;
 otherwise they stay in the CSV.
+--need is the one line telling the user what helper needs from her (an answer, a file, a
+form to fill by hand). It goes to the tracker's `need` column while the row isn't applied
+and is cleared when the status becomes applied (or with --need ""). helper only rewrites
+that column when its own text changed, so notes the user typed on other rows stay.
 The token comes from Windows Credential Manager and is never printed.
 """
 
@@ -37,7 +42,7 @@ JOBS = ROOT / "jobs"
 API = "https://api.notion.com/v1"
 VERSION = "2022-06-28"
 FIELDS = ["job_id", "company", "role", "location", "url", "platform", "applied_at", "status", "applied_date",
-          "resume_file", "note", "notion_page_id", "synced", "updated_at"]
+          "resume_file", "note", "notion_page_id", "synced", "updated_at", "need", "need_shown"]
 
 
 class NotionError(RuntimeError):
@@ -144,6 +149,9 @@ def properties(cfg: dict, row: dict, resume_upload_id: str | None) -> dict:
         p[c["applied_date"]] = {"date": {"start": row["applied_date"]}}
     if c.get("note"):  # notes stay in the CSV unless tracker.yaml maps a Note column
         p[c["note"]] = {"rich_text": rich(row.get("note", ""))}
+    if c.get("need") and row.get("need", "") != row.get("need_shown", ""):
+        # Only when helper's own "what I need from you" text changed (set, edited, or cleared).
+        p[c["need"]] = {"rich_text": rich(row.get("need", ""))}
     if resume_upload_id:
         p[c["resume"]] = {"files": [{"type": "file_upload", "file_upload": {"id": resume_upload_id},
                                      "name": Path(row["resume_file"]).name}]}
@@ -171,6 +179,7 @@ def push(cfg: dict, row: dict, upload_resume: bool) -> str:
         api("PATCH", f"pages/{page_id}", {"properties": props})
     else:
         page_id = api("POST", "pages", {"parent": {"database_id": cfg["database_id"]}, "properties": props})["id"]
+    row["need_shown"] = row.get("need", "")
     return page_id
 
 
@@ -226,7 +235,7 @@ def cmd_find(company: str, url: str | None) -> int:
 
 
 def cmd_upsert(job_id: str, status: str | None, note: str | None, add_note: str | None,
-               applied_date: str | None, resume: str | None) -> int:
+               applied_date: str | None, resume: str | None, need: str | None = None) -> int:
     cfg = config()
     folder = JOBS / job_id
     meta_path = folder / "meta.json"
@@ -245,6 +254,10 @@ def cmd_upsert(job_id: str, status: str | None, note: str | None, add_note: str 
         row["note"] = note
     if add_note:
         row["note"] = (row.get("note", "").rstrip() + f"\n{date.today():%Y-%m-%d}: {add_note}").strip()
+    if need is not None:
+        row["need"] = " ".join(need.split())
+    if row.get("status") == cfg["status_values"]["applied"]:
+        row["need"] = ""  # applied: nothing more is needed from the user
     if applied_date:
         row["applied_date"] = f"{date.today():%Y-%m-%d}" if applied_date == "today" else applied_date
     if resume:
@@ -265,18 +278,38 @@ def cmd_upsert(job_id: str, status: str | None, note: str | None, add_note: str 
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(f"Notion updated: {row['company']} | {row['role'][:50]} | {row.get('status', '')}"
           + (f" | applied {row['applied_date']}" if row.get("applied_date") else "")
-          + (" | resume uploaded" if resume else ""))
+          + (" | resume uploaded" if resume else "")
+          + (f" | needs from you: {row['need']}" if row.get("need") else ""))
     return 0
+
+
+def pull_applied(cfg: dict, rows: list[dict]) -> None:
+    """Rows waiting on the user: if she marked one Applied in Notion herself (e.g. a form she
+    filled by hand), copy that into the CSV so the push below clears helper's need note."""
+    c, applied = cfg["columns"], cfg["status_values"]["applied"]
+    for row in rows:
+        if not (row.get("need_shown") and row.get("notion_page_id")) or row.get("status") == applied:
+            continue
+        p = api("GET", f"pages/{row['notion_page_id']}")["properties"]
+        if (p.get(c["status"], {}).get("status") or {}).get("name") == applied:
+            row["status"], row["need"], row["synced"] = applied, "", "no"
+            row["_keep_files"] = True  # she may have uploaded her own file; don't replace it
+            row["applied_date"] = (p.get(c["applied_date"], {}).get("date") or {}).get("start") or row.get("applied_date", "")
+            print(f"  marked Applied in Notion: {row['company']} | {row['role'][:50]} (clearing the note)")
 
 
 def cmd_sync() -> int:
     cfg = config()
     rows, failed = read_csv(), 0
+    try:
+        pull_applied(cfg, rows)
+    except NotionError as exc:
+        print(f"  couldn't check Notion for rows you marked Applied: {exc}")
     for row in rows:
         if row.get("synced") == "yes":
             continue
         try:
-            row["notion_page_id"] = push(cfg, row, upload_resume=True)
+            row["notion_page_id"] = push(cfg, row, upload_resume=not row.pop("_keep_files", False))
             row["synced"] = "yes"
             print(f"  synced {row['company']} | {row['role'][:50]}")
         except NotionError as exc:
@@ -302,6 +335,7 @@ def main() -> int:
     g.add_argument("--add-note")
     u.add_argument("--applied-date")
     u.add_argument("--resume")
+    u.add_argument("--need", help='one line: what helper needs from the user ("" clears it)')
     sub.add_parser("sync")
     a = p.parse_args()
     try:
@@ -310,7 +344,7 @@ def main() -> int:
         if a.cmd == "find":
             return cmd_find(a.company, a.url)
         if a.cmd == "upsert":
-            return cmd_upsert(a.job_id, a.status, a.note, a.add_note, a.applied_date, a.resume)
+            return cmd_upsert(a.job_id, a.status, a.note, a.add_note, a.applied_date, a.resume, a.need)
         return cmd_sync()
     except NotionError as exc:
         print(f"Error: {exc}")

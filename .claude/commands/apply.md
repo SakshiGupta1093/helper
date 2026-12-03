@@ -15,7 +15,8 @@ Run `fill.py runs`. If the posting's platform has fewer than 3 submitted runs, t
 **review run**: get an OK on the resume (step 3) and stop before submit (step 7).
 Otherwise it's an **auto run**: no resume OK, no pre-submit wait.
 If `fill.py` doesn't support the platform yet (only Greenhouse today), do steps 1 to 3,
-then tell the user the form needs filling by hand and record that with `--add-note`.
+then tell the user the form needs filling by hand. Record that with `--add-note`, and with
+`--need "Fill <company>'s form yourself: <form URL>. Answers and files: jobs/<job_id>/..."`.
 
 ## 1. Scrape, duplicates, eligibility
 - Do `/tailor` step 1: scrape, read `jd.md`, `page_text.txt`, and the meta, and fix the
@@ -121,6 +122,9 @@ The format is in `fill.py`'s docstring. Use each field's `key`.
 
 ## 8. After submit
 - Run `notion.py upsert <job_id> --status applied --applied-date today --resume jobs/<job_id>/<resume>.pdf --add-note "submitted"`.
+- A confirmed `fill.py submit` closes the form's tab itself, after the screenshot. Close any
+  other tab this run opened (`browser.py close <url text>`), but never touch other tabs.
+  Tabs left open should be only the ones that need the user.
 - Give a short report:
   - company and role
   - the resume used
@@ -132,8 +136,10 @@ The format is in `fill.py`'s docstring. Use each field's `key`.
   to `resume_rules.md`.
 
 ## Stopping (any step)
-Record why: `notion.py upsert <job_id> --status not_submitted --add-note "<reason>"`
-(skip this if no row exists yet). Stop for any of these:
+Record why: `notion.py upsert <job_id> --status not_submitted --add-note "<reason>" --need "<what
+you need from the user, one line>"` (skip this if no row exists yet). The `--need` line is the
+only text that goes to the Notion Note column, and it clears itself when the row becomes Applied. Leave the form's tab open, since it's the one the user
+needs, and give its URL. Close any other tab the run opened. Stop for any of these:
 - duplicates
 - eligibility blockers
 - a required question the files can't answer

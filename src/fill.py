@@ -347,7 +347,14 @@ def finish(job_id: str, folder: Path, page, handler, outcome: dict) -> int:
         counts[handler.NAME] = counts.get(handler.NAME, 0) + 1
         save_json(RUNS_FILE, counts)
     save_json(folder / "run.json", run)
-    print(json.dumps({**outcome, "screenshot": f"jobs/{job_id}/{name}"}, indent=2))
+    tab = "left open"
+    if confirmed:
+        # Done with this tab: close it so the open tabs are only the ones that need the user.
+        try:
+            tab = "closed" if browser.close_page(page) else "blanked (last tab)"
+        except Exception as exc:  # noqa: BLE001 - the submit already succeeded
+            tab = f"left open ({exc.__class__.__name__})"
+    print(json.dumps({**outcome, "screenshot": f"jobs/{job_id}/{name}", "tab": tab}, indent=2))
     return 0 if outcome["status"] == "confirmed" else 1
 
 

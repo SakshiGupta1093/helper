@@ -13,11 +13,14 @@ Decisions that override the spec (private, gitignored):
 - Resume sources of truth: `profile/resume_rules.md`, `profile/master_resume.md`,
   `profile/resume_format.md`, `profile/examples.md`.
 - Form answers: `profile/answers.yaml`. Never invent an answer that isn't there.
+- Roles to look for when scanning postings: `profile/target_roles.md`.
 
 ## Layout
 - `src/` scripts:
   - `browser.py` opens/attaches to helper's Chrome (CDP on 127.0.0.1:9333, profile in
     `browser_profile/`). `attach()` is the context manager other scripts use.
+    `browser.py close <url text>` closes matching tabs. A confirmed `fill.py submit` closes
+    its own tab, so the tabs left open are only the ones that need the user.
   - `scrape.py` saves a posting to `jobs/<job_id>/` (jd.md, meta.json, page_text.txt,
     posting.png); JSON-LD first, then scored page sections; flags duplicates and
     closed postings (redirect to the job list or "no longer accepting"; exit code 1).
@@ -60,7 +63,9 @@ Decisions that override the spec (private, gitignored):
   submitted, the submit guard, Notion create/update/upload on a throwaway row, Gmail
   login, code parsing. The 3 review runs on real Greenhouse postings (one embedded form,
   two hosted) all submitted and confirmed, so Greenhouse runs now auto-submit. Notes stay
-  in the local CSV, never in Notion. Next: Phase 2b (Workday).
+  in the local CSV. The only Notion note is `notion.py upsert --need`: one line on what the
+  user must give or do, shown while a row is "Complete it" and cleared once it is Applied.
+  Next: Phase 2b (Workday).
 - Greenhouse notes: pages with smooth scrolling or shifting layout stall Playwright clicks,
   so dropdowns, checkboxes, and submit use the keyboard; cross-site form iframes need
   scroll-and-stitch screenshots. Company career sites with `?gh_jid=` links count as
