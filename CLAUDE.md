@@ -23,10 +23,18 @@ Decisions that override the spec (private, gitignored):
     closed postings (redirect to the job list or "no longer accepting"; exit code 1).
   - `build_resume.py` compiles + QA (FAIL = must fix, WARN = layout hints); private rules
     in `profile/qa_rules.yaml`.
-  - `past_resumes.py` add/list for `profile/past_resumes/index.csv`.
+  - `past_resumes.py` add/list for `profile/past_resumes/index.csv`. `build_resume.py
+    --cover` builds cover letters.
+  - `fill.py` open/extract/apply/check/submit/code/outcome/runs; per-platform handlers in
+    `platforms/` (only `greenhouse.py` so far). Plans are `jobs/<id>/plan_pageN.json`.
+    Never fills hidden fields; submit refuses without `--approved` for a platform's first
+    3 runs (counts in `tracker/platform_runs.json`).
+  - `notion.py` check/find/upsert/sync against the tracker mapped in
+    `profile/tracker.yaml`; CSV backup in `tracker/applications.csv`.
+  - `inbox.py` check/code/link: Gmail INBOX read-only, prints only the code or link.
   - `creds.py` (secrets), `doctor.py` (health check), `tools.py` (finds pdflatex),
     `setup_templates.py` (builds `templates/` from `resume_format.md`).
-- `.claude/commands/tailor.md` is the `/tailor` workflow.
+- `.claude/commands/tailor.md` is the `/tailor` workflow; `apply.md` is `/apply`.
 - `profile/` personal data and rules. `profile/past_resumes/` + `index.csv` hold prior
   tailored resumes to start from.
 - `templates/` LaTeX templates (generated, gitignored).
@@ -47,7 +55,12 @@ Decisions that override the spec (private, gitignored):
 - Phase 0 (setup): done and pushed.
 - Phase 1 (`/tailor`): done and pushed. Ran on 3 real postings (SWE, ML, Data; two
   Greenhouse, one Workday); the user approved all three resumes.
-- Next: Phase 2a (Greenhouse form filling, `/apply`, Notion tracker, Gmail inbox codes).
-  Notion and Gmail secrets are saved and both connections were checked read-only.
+- Phase 2a (Greenhouse `/apply`, Notion, Gmail codes): built. Tested: field extraction and
+  a full sandbox fill (all field kinds, stitched screenshot) on a form that was never
+  submitted, the submit guard, Notion create/update/upload on a throwaway row, Gmail
+  login, code parsing. Next: the user's first 3 review runs on real Greenhouse postings.
+- Greenhouse notes: pages with smooth scrolling or shifting layout stall Playwright clicks,
+  so dropdowns, checkboxes, and submit use the keyboard; cross-site form iframes need
+  scroll-and-stitch screenshots.
 - PDF QA uses PyMuPDF (pip) instead of Poppler: page count, `get_text()` for wrapping and
   ATS checks, `get_pixmap(dpi=90)` for `preview.png`.

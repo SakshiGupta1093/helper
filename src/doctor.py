@@ -81,15 +81,19 @@ def main() -> int:
         nulls = [f"{sec}.{k}" for sec, vals in data.items() if isinstance(vals, dict) for k, v in vals.items() if v is None]
         line(not nulls, "answers.yaml filled in", ", ".join(nulls) if nulls else "", required=False)
 
-    print("\nSecrets (needed from Phase 2a)")
+    print("\nSecrets")
     try:
         from creds import SECRETS, get_secret
 
         for name in SECRETS:
             saved = get_secret(name) is not None
-            line(saved, name, "" if saved else "creds.py set " + name, required=False)
+            line(saved, name, "" if saved else "creds.py set " + name)
     except Exception as exc:  # noqa: BLE001
         line(False, "Credential Manager", f"error: {exc}")
+    tracker_cfg = ROOT / "profile" / "tracker.yaml"
+    line(tracker_cfg.exists(), "profile/tracker.yaml (Notion database + columns)",
+         "" if tracker_cfg.exists() else "copy the database id and column names into it")
+    print("  Online checks: notion.py check, inbox.py check")
 
     print("\n" + ("All required checks passed." if failures == 0 else f"{failures} required item(s) missing."))
     return 0 if failures == 0 else 1

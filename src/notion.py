@@ -1,0 +1,317 @@
+"""Keep the Notion application tracker up to date, with an offline CSV backup.
+
+    .venv\\Scripts\\python src\\notion.py check                     token, database, and columns all OK?
+    .venv\\Scripts\\python src\\notion.py find --company "Acme" [--url URL]   rows already tracked
+    .venv\\Scripts\\python src\\notion.py upsert <job_id> [--status in_progress|not_submitted|applied]
+            [--note TEXT | --add-note TEXT] [--applied-date today|YYYY-MM-DD] [--resume <pdf>]
+    .venv\\Scripts\\python src\\notion.py sync                      push rows that didn't reach Notion
+
+Column names, status values, and the database id come from profile/tracker.yaml (private).
+Every change goes to tracker/applications.csv first, so nothing is lost if Notion is down.
+The token comes from Windows Credential Manager and is never printed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+import urllib.error
+import urllib.request
+import uuid
+from datetime import date, datetime
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+from creds import get_secret  # noqa: E402
+
+CONFIG = ROOT / "profile" / "tracker.yaml"
+CSV_FILE = ROOT / "tracker" / "applications.csv"
+JOBS = ROOT / "jobs"
+API = "https://api.notion.com/v1"
+VERSION = "2022-06-28"
+FIELDS = ["job_id", "company", "role", "location", "url", "platform", "applied_at", "status", "applied_date",
+          "resume_file", "note", "notion_page_id", "synced", "updated_at"]
+
+
+class NotionError(RuntimeError):
+    pass
+
+
+# ---------------------------------------------------------------- config and API
+
+def config() -> dict:
+    if not CONFIG.exists():
+        raise NotionError("profile/tracker.yaml is missing (database id and column names)")
+    return yaml.safe_load(CONFIG.read_text(encoding="utf-8"))["notion"]
+
+
+def token() -> str:
+    t = get_secret("notion_token")
+    if not t:
+        raise NotionError("no notion_token saved; run: .venv\\Scripts\\python src\\creds.py set notion_token")
+    return t
+
+
+def api(method: str, path: str, body: dict | None = None) -> dict:
+    req = urllib.request.Request(
+        f"{API}/{path}", method=method, data=json.dumps(body).encode() if body is not None else None,
+        headers={"Authorization": f"Bearer {token()}", "Notion-Version": VERSION, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read() or b"{}").get("message", "")
+        except json.JSONDecodeError:
+            msg = ""
+        raise NotionError(f"Notion said {e.code}: {msg}") from None
+    except urllib.error.URLError as e:
+        raise NotionError(f"can't reach Notion ({e.reason})") from None
+
+
+def upload_file(path: Path) -> str:
+    """Notion's file upload API: create an upload, send the bytes, return its id."""
+    created = api("POST", "file_uploads", {"filename": path.name, "content_type": "application/pdf"})
+    boundary = uuid.uuid4().hex
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{path.name}\"\r\n"
+            f"Content-Type: application/pdf\r\n\r\n").encode() + path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(
+        f"{API}/file_uploads/{created['id']}/send", method="POST", data=body,
+        headers={"Authorization": f"Bearer {token()}", "Notion-Version": VERSION,
+                 "Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            json.load(r)
+    except urllib.error.HTTPError as e:
+        raise NotionError(f"resume upload failed ({e.code})") from None
+    return created["id"]
+
+
+def rich(text: str) -> list[dict]:
+    text = text or ""
+    return [{"text": {"content": text[i:i + 2000]}} for i in range(0, min(len(text), 2000 * 100), 2000)] or []
+
+
+def plain(prop: dict) -> str:
+    return "".join(t.get("plain_text", "") for t in prop.get("rich_text", prop.get("title", [])))
+
+
+# ---------------------------------------------------------------- CSV backup
+
+def read_csv() -> list[dict]:
+    if not CSV_FILE.exists():
+        return []
+    with open(CSV_FILE, encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def write_csv(rows: list[dict]) -> None:
+    CSV_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(CSV_FILE, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS)
+        w.writeheader()
+        w.writerows({k: r.get(k, "") for k in FIELDS} for r in rows)
+
+
+def save_row(row: dict) -> None:
+    rows = [r for r in read_csv() if r["job_id"] != row["job_id"]] + [row]
+    write_csv(rows)
+
+
+# ---------------------------------------------------------------- Notion rows
+
+def properties(cfg: dict, row: dict, resume_upload_id: str | None) -> dict:
+    c, p = cfg["columns"], {}
+    p[c["company"]] = {"title": rich(row["company"] or "Unknown company")}
+    if row.get("role"):
+        p[c["role"]] = {"rich_text": rich(row["role"])}
+    if row.get("location"):
+        p[c["location"]] = {"rich_text": rich(row["location"])}
+    if row.get("url"):
+        p[c["url"]] = {"url": row["url"]}
+    if row.get("status"):
+        p[c["status"]] = {"status": {"name": row["status"]}}
+    if row.get("applied_at"):
+        p[c["applied_at"]] = {"select": {"name": row["applied_at"]}}
+    if row.get("applied_date"):
+        p[c["applied_date"]] = {"date": {"start": row["applied_date"]}}
+    p[c["note"]] = {"rich_text": rich(row.get("note", ""))}
+    if resume_upload_id:
+        p[c["resume"]] = {"files": [{"type": "file_upload", "file_upload": {"id": resume_upload_id},
+                                     "name": Path(row["resume_file"]).name}]}
+    return p
+
+
+def find_by_url(cfg: dict, url: str) -> str | None:
+    if not url:
+        return None
+    res = api("POST", f"databases/{cfg['database_id']}/query",
+              {"filter": {"property": cfg["columns"]["url"], "url": {"equals": url}}, "page_size": 5})
+    return res["results"][0]["id"] if res.get("results") else None
+
+
+def push(cfg: dict, row: dict, upload_resume: bool) -> str:
+    """Create or update the row's Notion page. Returns the page id."""
+    page_id = row.get("notion_page_id") or find_by_url(cfg, row.get("url", ""))
+    upload_id = None
+    if upload_resume and row.get("resume_file"):
+        pdf = ROOT / row["resume_file"]
+        if pdf.exists():
+            upload_id = upload_file(pdf)
+    props = properties(cfg, row, upload_id)
+    if page_id:
+        api("PATCH", f"pages/{page_id}", {"properties": props})
+    else:
+        page_id = api("POST", "pages", {"parent": {"database_id": cfg["database_id"]}, "properties": props})["id"]
+    return page_id
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_check() -> int:
+    cfg = config()
+    db = api("GET", f"databases/{cfg['database_id']}")
+    props = db["properties"]
+    ok = True
+    print(f"Database: {''.join(t['plain_text'] for t in db['title'])}")
+    for logical, name in cfg["columns"].items():
+        found = name in props
+        ok &= found
+        print(f"  {'OK     ' if found else 'MISSING'} {logical:<13} -> {name!r}" + (f" ({props[name]['type']})" if found else ""))
+    status_opts = {o["name"] for o in props.get(cfg["columns"]["status"], {}).get("status", {}).get("options", [])}
+    for logical, name in cfg["status_values"].items():
+        if name not in status_opts:
+            ok = False
+            print(f"  MISSING status option {name!r} (for {logical})")
+    select_opts = {o["name"] for o in props.get(cfg["columns"]["applied_at"], {}).get("select", {}).get("options", [])}
+    for logical, name in cfg["applied_at_values"].items():
+        if name not in select_opts:
+            ok = False
+            print(f"  MISSING Applied At option {name!r} (for {logical})")
+    unsynced = [r for r in read_csv() if r.get("synced") != "yes"]
+    print(f"{'All good.' if ok else 'Fix the MISSING items in profile/tracker.yaml.'} "
+          f"{len(unsynced)} CSV row(s) waiting to sync.")
+    return 0 if ok else 1
+
+
+def cmd_find(company: str, url: str | None) -> int:
+    cfg = config()
+    c = cfg["columns"]
+    filters = [{"property": c["company"], "title": {"contains": company}}]
+    if url:
+        filters.append({"property": c["url"], "url": {"equals": url}})
+    res = api("POST", f"databases/{cfg['database_id']}/query", {"filter": {"or": filters}, "page_size": 50})
+    rows = res.get("results", [])
+    for r in rows:
+        p = r["properties"]
+        status = (p.get(c["status"], {}).get("status") or {}).get("name", "")
+        applied = (p.get(c["applied_date"], {}).get("date") or {}).get("start", "")
+        print(f"  {plain(p[c['company']])[:25]:<25} {plain(p.get(c['role'], {}))[:45]:<45} {status:<12} "
+              f"{applied or '-':<11} {p.get(c['url'], {}).get('url') or ''}")
+    local = [r for r in read_csv() if company.lower() in r["company"].lower() or (url and r["url"] == url)]
+    for r in local:
+        if r.get("synced") != "yes":
+            print(f"  (not yet in Notion) {r['company'][:25]:<25} {r['role'][:45]:<45} {r['status']:<12} {r['url']}")
+    print(f"{len(rows)} row(s) in Notion" + (f", {len(local)} in the CSV backup" if local else ""))
+    return 0
+
+
+def cmd_upsert(job_id: str, status: str | None, note: str | None, add_note: str | None,
+               applied_date: str | None, resume: str | None) -> int:
+    cfg = config()
+    folder = JOBS / job_id
+    meta_path = folder / "meta.json"
+    if not meta_path.exists():
+        raise NotionError(f"no jobs/{job_id}/meta.json")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    row = next((r for r in read_csv() if r["job_id"] == job_id), None) or {"job_id": job_id, "note": ""}
+    platform = meta.get("platform", "generic")
+    row.update({"company": meta.get("company") or "", "role": meta.get("role") or "",
+                "location": meta.get("location") or "", "url": meta.get("url") or "", "platform": platform,
+                "applied_at": cfg["applied_at_values"].get(platform, cfg["applied_at_values"]["default"]),
+                "notion_page_id": row.get("notion_page_id") or meta.get("notion_page_id", "")})
+    if status:
+        row["status"] = cfg["status_values"].get(status, status)
+    if note is not None:
+        row["note"] = note
+    if add_note:
+        row["note"] = (row.get("note", "").rstrip() + f"\n{date.today():%Y-%m-%d}: {add_note}").strip()
+    if applied_date:
+        row["applied_date"] = f"{date.today():%Y-%m-%d}" if applied_date == "today" else applied_date
+    if resume:
+        pdf = (ROOT / resume) if not Path(resume).is_absolute() else Path(resume)
+        if pdf.suffix.lower() != ".pdf" or not pdf.exists():
+            raise NotionError(f"resume must be an existing PDF: {resume}")
+        row["resume_file"] = pdf.resolve().relative_to(ROOT).as_posix()
+    row["synced"], row["updated_at"] = "no", datetime.now().isoformat(timespec="seconds")
+    save_row(row)
+    try:
+        page_id = push(cfg, row, upload_resume=bool(resume))
+    except NotionError as exc:
+        print(f"Saved to tracker/applications.csv, but Notion wasn't updated: {exc}. Run notion.py sync later.")
+        return 1
+    row["notion_page_id"], row["synced"] = page_id, "yes"
+    save_row(row)
+    meta["notion_page_id"] = page_id
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    print(f"Notion updated: {row['company']} | {row['role'][:50]} | {row.get('status', '')}"
+          + (f" | applied {row['applied_date']}" if row.get("applied_date") else "")
+          + (" | resume uploaded" if resume else ""))
+    return 0
+
+
+def cmd_sync() -> int:
+    cfg = config()
+    rows, failed = read_csv(), 0
+    for row in rows:
+        if row.get("synced") == "yes":
+            continue
+        try:
+            row["notion_page_id"] = push(cfg, row, upload_resume=True)
+            row["synced"] = "yes"
+            print(f"  synced {row['company']} | {row['role'][:50]}")
+        except NotionError as exc:
+            failed += 1
+            print(f"  FAILED {row['company']} | {row['role'][:50]}: {exc}")
+    write_csv(rows)
+    print("Nothing to sync." if not rows else f"Done; {failed} failed.")
+    return 1 if failed else 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="Notion application tracker.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("check")
+    f = sub.add_parser("find")
+    f.add_argument("--company", required=True)
+    f.add_argument("--url")
+    u = sub.add_parser("upsert")
+    u.add_argument("job_id")
+    u.add_argument("--status")
+    g = u.add_mutually_exclusive_group()
+    g.add_argument("--note")
+    g.add_argument("--add-note")
+    u.add_argument("--applied-date")
+    u.add_argument("--resume")
+    sub.add_parser("sync")
+    a = p.parse_args()
+    try:
+        if a.cmd == "check":
+            return cmd_check()
+        if a.cmd == "find":
+            return cmd_find(a.company, a.url)
+        if a.cmd == "upsert":
+            return cmd_upsert(a.job_id, a.status, a.note, a.add_note, a.applied_date, a.resume)
+        return cmd_sync()
+    except NotionError as exc:
+        print(f"Error: {exc}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

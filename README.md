@@ -7,8 +7,8 @@ window, tracks the application in Notion, and handles email verification codes.
 Claude Code does the thinking (tailoring, deciding answers). The Python scripts here only
 do mechanical work, and none of them call an LLM API.
 
-> Status: Phase 1. `/tailor` works (scrape, eligibility check, tailored resume, QA).
-> `/apply` and `/log` arrive in later phases.
+> Status: Phase 2a. `/tailor` and `/apply` work on Greenhouse (embedded or hosted forms).
+> Workday, iCIMS, and other sites arrive in later phases.
 
 ## Setup
 
@@ -115,7 +115,14 @@ In Claude Code, from this folder:
 ```text
 /tailor <job URL>            scrape the posting, check eligibility, build a tailored resume
 /tailor <pasted description> same, from text you paste
+/apply <job URL>             all of the above, then fill the form, submit, and track it
 ```
+
+`/apply` checks your tracker for duplicates, tailors the resume, fills every field from
+`profile/answers.yaml`, uploads the PDF, and submits. The first 3 runs on each platform
+stop for your OK on the resume and again before submit; after that it submits on its
+own. It stops for CAPTCHAs, sign-ins, questions your files can't answer, and anything
+unexpected. Emailed security codes are read from Gmail automatically.
 
 The first time a site needs a login, sign in once in the helper Chrome window; the
 `browser_profile/` folder keeps you signed in.
@@ -127,10 +134,18 @@ The scripts behind it can also run on their own:
 .venv\Scripts\python src\scrape.py "<job URL>"            # save a posting into jobs\<job_id>\
 .venv\Scripts\python src\build_resume.py jobs\<job_id>\<file>.tex   # compile + QA report
 .venv\Scripts\python src\past_resumes.py list             # resumes available to start from
+.venv\Scripts\python src\fill.py extract <job_id>         # list the form's fields
+.venv\Scripts\python src\fill.py runs                     # submitted runs per platform
+.venv\Scripts\python src\notion.py check                  # tracker connection and columns
+.venv\Scripts\python src\notion.py find --company "Acme"  # what's already tracked
+.venv\Scripts\python src\notion.py sync                   # push rows saved while offline
+.venv\Scripts\python src\inbox.py check                   # Gmail connection (read-only)
 ```
 
 `build_resume.py` reads optional private rules from `profile/qa_rules.yaml`
 (`required_text`, `forbidden_sections`, `published_papers`, `max_gap_spread_pt`).
+`notion.py` maps onto your tracker through `profile/tracker.yaml` (database id, column
+names, status and "Applied At" values), and keeps a backup in `tracker/applications.csv`.
 
 ## Privacy
 

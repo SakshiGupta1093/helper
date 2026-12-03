@@ -22,8 +22,10 @@ narrating each step. Stop only where a step says to.
   then save the pasted text as `jobs/<job_id>/jd.md`.
 
 ## 2. Duplicates
-If `possible_duplicates` in the meta is not empty, say what matched and ask whether to
-continue. (Phase 3 adds the tracker check.)
+Run `.venv\Scripts\python src\notion.py find --company "<Company>" --url "<url>"` and check
+`possible_duplicates` in the meta. If the same role or req ID is already tracked, or a
+posting rule (such as "apply once") would be broken, say what matched and ask whether to
+continue.
 
 ## 3. Eligibility blockers (rule A2)
 Check the full posting for: citizenship, security clearance, U.S. Person / ITAR / export

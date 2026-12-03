@@ -1,8 +1,11 @@
 """Compile a resume .tex and run the QA checks.
 
     .venv\\Scripts\\python src\\build_resume.py jobs\\<job_id>\\<file>.tex
+    .venv\\Scripts\\python src\\build_resume.py --cover jobs\\<job_id>\\<cover>.tex
 
 Writes next to the .tex: <file>.pdf, build.log, resume_text.txt, preview.png, qa.json.
+--cover (cover letters): only compile errors, one page, and no em dashes are checked;
+files are named cover_build.log, cover_text.txt, cover_preview.png, cover_qa.json.
 Prints a report: FAIL lines must be fixed; WARN lines are layout hints to review (with
 preview.png). Exit code 0 = no FAILs.
 
@@ -139,9 +142,10 @@ def load_rules() -> dict:
     return rules
 
 
-def build(tex_path: Path) -> dict:
+def build(tex_path: Path, cover: bool = False) -> dict:
     rules = load_rules()
     folder, stem = tex_path.parent, tex_path.stem
+    prefix = "cover_" if cover else ""
     fails: list[str] = []
     warns: list[str] = []
     info: dict = {}
@@ -154,7 +158,7 @@ def build(tex_path: Path) -> dict:
                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
     log_file = folder / f"{stem}.log"
     log = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else proc.stdout
-    (folder / "build.log").write_text(log, encoding="utf-8")
+    (folder / f"{prefix}build.log").write_text(log, encoding="utf-8")
     for ext in (".aux", ".out", ".log"):
         (folder / f"{stem}{ext}").unlink(missing_ok=True)
 
@@ -173,6 +177,8 @@ def build(tex_path: Path) -> dict:
     em = tex.count("\u2014") + len(re.findall(r"(?<!-)---(?!-)", tex))
     if em:
         fails.append(f"{em} em dash(es) in the .tex (D1): reword with commas, semicolons, or colons")
+    if cover:
+        return cover_pdf_checks(folder, stem, fails, warns, info)
     for name in rules["forbidden_sections"]:
         if re.search(r"\\section\*?\{" + re.escape(name) + r"\}", tex):
             fails.append(f"forbidden section \\section{{{name}}} (C3)")
@@ -261,16 +267,37 @@ def build(tex_path: Path) -> dict:
     return {"passed": not fails, "fails": fails, "warns": warns, "info": info}
 
 
+def cover_pdf_checks(folder: Path, stem: str, fails: list, warns: list, info: dict) -> dict:
+    pdf_path = folder / f"{stem}.pdf"
+    if not pdf_path.exists():
+        fails.append("no PDF produced")
+        return {"passed": False, "fails": fails, "warns": warns, "info": info}
+    import pymupdf
+
+    doc = pymupdf.open(pdf_path)
+    info["pages"] = doc.page_count
+    if doc.page_count != 1:
+        fails.append(f"{doc.page_count} pages; a cover letter must fit on 1 page. Trim wording")
+    page = doc[0]
+    (folder / "cover_text.txt").write_text(page.get_text("text", sort=True), encoding="utf-8")
+    page.get_pixmap(dpi=90).save(folder / "cover_preview.png")
+    return {"passed": not fails, "fails": fails, "warns": warns, "info": info}
+
+
 def main() -> int:
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    cover = "--cover" in args
+    args = [a for a in args if a != "--cover"]
+    if len(args) != 1:
         print(__doc__)
         return 2
-    tex_path = Path(sys.argv[1]).resolve()
+    tex_path = Path(args[0]).resolve()
     if not tex_path.exists():
         print(f"File not found: {tex_path}")
         return 2
-    result = build(tex_path)
-    (tex_path.parent / "qa.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    result = build(tex_path, cover=cover)
+    prefix = "cover_" if cover else ""
+    (tex_path.parent / f"{prefix}qa.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
 
     print(f"{'PASS' if result['passed'] else 'FAIL'}: {tex_path.name}")
     for f in result["fails"]:
@@ -279,7 +306,8 @@ def main() -> int:
         print(f"  WARN  {w}")
     for k, v in result["info"].items():
         print(f"  info  {k}: {v}")
-    print(f"  files {tex_path.with_suffix('.pdf').name}, preview.png, resume_text.txt, build.log, qa.json")
+    print(f"  files {tex_path.with_suffix('.pdf').name}, {prefix}preview.png, {prefix or 'resume_'}text.txt, "
+          f"{prefix}build.log, {prefix}qa.json")
     return 0 if result["passed"] else 1
 
 
