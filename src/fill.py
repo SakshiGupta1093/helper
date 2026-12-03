@@ -268,24 +268,40 @@ def cmd_apply(job_id: str, page_no: int) -> int:
     results = []
     with browser.attach() as ctx:
         handler, page, frame = form_for(ctx, folder, meta)
-        for ans in plan.get("answers", []):
-            field = by_key.get(ans.get("key"))
-            if "file" in ans and attached(frame, ans["file"]):
-                # Upload inputs are replaced by a file chip (so re-extracting drops them, and a
-                # fields file from before the upload points at an input that is gone).
-                results.append({"key": ans["key"], "ok": True, "detail": "already attached"})
-                continue
-            if field is None:
-                results.append({"key": ans.get("key"), "ok": False, "detail": "not in fields file; re-extract"})
-                continue
-            try:
-                if "file" in ans:
-                    ans = {**ans, "file": resolve_file(ans["file"])}
-                detail = handler.apply_answer(frame, field, ans)
-                results.append({"key": field["key"], "ok": True, "detail": detail})
-            except Exception as exc:  # noqa: BLE001  (report every field, keep going)
-                results.append({"key": field["key"], "ok": False, "detail": f"{type(exc).__name__}: {exc}"[:300]})
-            handler.pause()
+        todo = plan.get("answers", [])
+        for attempt in range(3):
+            waiting = []  # answers whose field isn't on the form yet
+            for ans in todo:
+                field = by_key.get(ans.get("key"))
+                if "file" in ans and attached(frame, ans["file"]):
+                    # Upload inputs are replaced by a file chip (so re-extracting drops them, and a
+                    # fields file from before the upload points at an input that is gone).
+                    results.append({"key": ans["key"], "ok": True, "detail": "already attached"})
+                    continue
+                if field is None:
+                    waiting.append(ans)
+                    continue
+                try:
+                    if "file" in ans:
+                        ans = {**ans, "file": resolve_file(ans["file"])}
+                    detail = handler.apply_answer(frame, field, ans)
+                    results.append({"key": field["key"], "ok": True, "detail": detail})
+                except Exception as exc:  # noqa: BLE001  (report every field, keep going)
+                    results.append({"key": field["key"], "ok": False, "detail": f"{type(exc).__name__}: {exc}"[:300]})
+                handler.pause()
+            if not waiting or attempt == 2:
+                break
+            # Conditional fields (e.g. race only after Hispanic = No) appear once earlier answers
+            # are in: re-read the form and try again. Hidden fields are still refused.
+            fresh = handler.extract(frame)
+            if not any(f["key"] not in by_key for f in fresh):
+                break
+            by_key = {f["key"]: f for f in fresh}
+            save_json(folder / f"fields_page{page_no}.json", {**fields_doc, "fields": fresh,
+                      "extracted_at": datetime.now().isoformat(timespec="seconds")})
+            print(f"Re-read the form: {len(fresh)} fields; retrying {len(waiting)} answer(s).")
+            todo = waiting
+        results += [{"key": a.get("key"), "ok": False, "detail": "not on the form (not in fields file)"} for a in waiting]
         after = {f["key"]: f for f in handler.read_values(frame)}
         screenshot(page, folder / f"screenshot_page{page_no}.png", frame)
 
