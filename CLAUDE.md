@@ -58,7 +58,9 @@ Decisions that override the spec (private, gitignored):
 - Phase 2a (Greenhouse `/apply`, Notion, Gmail codes): built. Tested: field extraction and
   a full sandbox fill (all field kinds, stitched screenshot) on a form that was never
   submitted, the submit guard, Notion create/update/upload on a throwaway row, Gmail
-  login, code parsing. Next: the user's first 3 review runs on real Greenhouse postings.
+  login, code parsing. The 3 review runs on real Greenhouse postings (one embedded form,
+  two hosted) all submitted and confirmed, so Greenhouse runs now auto-submit. Notes stay
+  in the local CSV, never in Notion. Next: Phase 2b (Workday).
 - Greenhouse notes: pages with smooth scrolling or shifting layout stall Playwright clicks,
   so dropdowns, checkboxes, and submit use the keyboard; cross-site form iframes need
   scroll-and-stitch screenshots.

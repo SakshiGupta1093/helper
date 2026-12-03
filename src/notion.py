@@ -214,8 +214,9 @@ def cmd_find(company: str, url: str | None) -> int:
         p = r["properties"]
         status = (p.get(c["status"], {}).get("status") or {}).get("name", "")
         applied = (p.get(c["applied_date"], {}).get("date") or {}).get("start", "")
-        print(f"  {plain(p[c['company']])[:25]:<25} {plain(p.get(c['role'], {}))[:45]:<45} {status:<12} "
-              f"{applied or '-':<11} {p.get(c['url'], {}).get('url') or ''}")
+        # Full role title: the year or term at the end is what tells duplicates apart.
+        print(f"  {plain(p[c['company']])[:25]:<25} {status:<12} {applied or '-':<11} "
+              f"{plain(p.get(c['role'], {}))}  {p.get(c['url'], {}).get('url') or ''}")
     local = [r for r in read_csv() if company.lower() in r["company"].lower() or (url and r["url"] == url)]
     for r in local:
         if r.get("synced") != "yes":
