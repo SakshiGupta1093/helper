@@ -55,6 +55,10 @@ TITLE_SELECTORS = ['[data-automation-id="jobPostingHeader"]', ".posting-headline
 LOCATION_SELECTORS = ['[data-automation-id="locations"]', ".job__location", ".location",
                       ".posting-categories .location", '[class*="location"]']
 BLOCK_SIGNS = ("access denied", "verify you are human", "unusual traffic", "captcha", "are you a robot")
+CLOSED_SIGNS = ("no longer accepting applications", "no longer available", "position has been filled",
+                "job you are looking for", "job has expired", "posting has closed", "job is closed",
+                "page you are looking for doesn't exist")
+CLOSED_WARNING = "posting looks closed"
 # Words that mark real job-description text vs. an application form.
 JD_WORDS = ("responsibilit", "qualification", "requirement", "you will", "you'll", "about the role",
             "about you", "what we", "experience with", "preferred", "minimum", "benefits",
@@ -82,6 +86,15 @@ def detect_platform(*urls: str) -> str:
             if url and re.search(pattern, url, re.I):
                 return name
     return "generic"
+
+
+def redirected_away(url: str, final_url: str) -> bool:
+    """True when the posting link bounced to the job list or an error page (usually a closed job)."""
+    a, b = urlparse(url), urlparse(final_url)
+    if "error=" in b.query:
+        return True
+    pa, pb = a.path.rstrip("/"), b.path.rstrip("/")
+    return a.netloc == b.netloc and pa != pb and pa.startswith(pb)
 
 
 def company_from_url(url: str, platform: str) -> str | None:
@@ -295,10 +308,11 @@ def ld_salary(post: dict) -> str | None:
 
 
 def ld_identifier(post: dict) -> str | None:
+    """The posting's req ID. Labels with spaces (e.g. 'Evergreen - Data Science...') are not IDs."""
     ident = post.get("identifier")
-    if isinstance(ident, dict):
-        return str(ident.get("value") or ident.get("name") or "") or None
-    return str(ident) if ident else None
+    value = ident.get("value") if isinstance(ident, dict) else ident
+    value = str(value).strip() if value else ""
+    return value if value and " " not in value else None
 
 
 def possible_duplicates(company: str, role: str, url: str, job_id: str) -> list[str]:
@@ -417,7 +431,7 @@ def scrape(url: str) -> dict:
         # then the website's own domain.
         ats_urls = [u for u in [page.url, url, *[f.url for f in frames]] if detect_platform(u) != "generic"]
         ats_name = next((c for u in ats_urls if (c := company_from_url(u, detect_platform(u)))), None)
-        company_legal = org.get("name") if isinstance(org, dict) else org
+        company_legal = ((org.get("name") if isinstance(org, dict) else org) or "").strip() or None
         company = (brand_name(company_legal, ats_name) if company_legal else None) \
             or pretty_company(ats_name) \
             or company_from_title(page.title(), role) \
@@ -434,6 +448,10 @@ def scrape(url: str) -> dict:
             warnings.append("screenshot failed")
 
     low = page_text.lower()
+    if redirected_away(url, final_url):
+        warnings.append(f"{CLOSED_WARNING}: the link redirected to {final_url}")
+    elif any(s in low[:2000] for s in CLOSED_SIGNS):
+        warnings.append(f"{CLOSED_WARNING}: the page says it is no longer open")
     if len(page_text) < 300 or any(s in low[:3000] for s in BLOCK_SIGNS):
         warnings.append("page looks blocked, empty, or behind a login; check posting.png")
     if len(jd) < 300:
@@ -503,7 +521,10 @@ def main() -> int:
     else:
         p.error("give a URL, or --manual with --company and --role")
     print(json.dumps(meta, indent=2))
-    return 1 if meta.get("warnings") and a.url and meta.get("jd_chars", 0) < 300 else 0
+    warnings = meta.get("warnings") or []
+    if any(w.startswith(CLOSED_WARNING) for w in warnings):
+        return 1
+    return 1 if warnings and a.url and meta.get("jd_chars", 0) < 300 else 0
 
 
 if __name__ == "__main__":

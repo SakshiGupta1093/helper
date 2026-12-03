@@ -19,7 +19,8 @@ Decisions that override the spec (private, gitignored):
   - `browser.py` opens/attaches to helper's Chrome (CDP on 127.0.0.1:9333, profile in
     `browser_profile/`). `attach()` is the context manager other scripts use.
   - `scrape.py` saves a posting to `jobs/<job_id>/` (jd.md, meta.json, page_text.txt,
-    posting.png); JSON-LD first, then scored page sections; flags duplicates.
+    posting.png); JSON-LD first, then scored page sections; flags duplicates and
+    closed postings (redirect to the job list or "no longer accepting"; exit code 1).
   - `build_resume.py` compiles + QA (FAIL = must fix, WARN = layout hints); private rules
     in `profile/qa_rules.yaml`.
   - `past_resumes.py` add/list for `profile/past_resumes/index.csv`.
@@ -44,8 +45,9 @@ Decisions that override the spec (private, gitignored):
 
 ## Status
 - Phase 0 (setup): done and pushed.
-- Phase 1 (`/tailor`): built and pushed. Scraper tested on an embedded Greenhouse posting
-  and a Workday posting; QA tested on a rebuilt example and a deliberately broken copy.
-  Next: the user tests `/tailor` on 3 real postings (SWE, ML, Data) before Phase 2a.
+- Phase 1 (`/tailor`): done and pushed. Ran on 3 real postings (SWE, ML, Data; two
+  Greenhouse, one Workday); the user approved all three resumes.
+- Next: Phase 2a (Greenhouse form filling, `/apply`, Notion tracker, Gmail inbox codes).
+  Notion and Gmail secrets are saved and both connections were checked read-only.
 - PDF QA uses PyMuPDF (pip) instead of Poppler: page count, `get_text()` for wrapping and
   ATS checks, `get_pixmap(dpi=90)` for `preview.png`.

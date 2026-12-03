@@ -15,6 +15,8 @@ narrating each step. Stop only where a step says to.
   - If `company`, `role`, or `location` is wrong or missing, fix it in `meta.json`.
   - If the scrape failed or `warnings` say the page is blocked, empty, or behind a login,
     look at `posting.png` and stop: tell the user what you saw.
+  - If `warnings` say the posting looks closed, delete that `jobs/<job_id>/` folder and
+    stop: tell the user the job is no longer open.
 - **Pasted text:** pick the company and role from it, run
   `.venv\Scripts\python src\scrape.py --manual --company "<Company>" --role "<Role>"`,
   then save the pasted text as `jobs/<job_id>/jd.md`.
