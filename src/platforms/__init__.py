@@ -7,6 +7,11 @@
     submit(page, frame) -> dict           click Submit, report the outcome
     outcome(page) -> dict                 report the outcome without clicking anything
     enter_code(page, frame, code) -> dict type an emailed security code, submit again
+
+Multi-step platforms (iCIMS) also expose:
+    next_step(page, frame) -> dict        press the step's Next (never the final Submit)
+    owns_tab(url, meta) -> bool           recognize the run's tab after its URL changed
+    find_form(page, timeout_s) -> Frame   used for screenshots of a stopped step
 """
 
 import importlib
@@ -16,7 +21,7 @@ class FillError(RuntimeError):
     """A field couldn't be filled as planned."""
 
 
-SUPPORTED = ("greenhouse",)
+SUPPORTED = ("greenhouse", "icims")
 
 
 def load(platform: str):

@@ -37,7 +37,8 @@ PLATFORMS = [
     # form, sometimes one page further on (fill.py clicks "Apply" to reach it).
     ("greenhouse", r"greenhouse\.io|[?&]gh_jid=\d"),
     ("workday", r"myworkdayjobs\.com|myworkdaysite\.com|\.workday\.com"),
-    ("icims", r"icims\.com"),
+    # icims=1 marks a company careers site (e.g. Jibe) whose Apply goes to an iCIMS portal.
+    ("icims", r"icims\.com|[?&]icims=1\b"),
     ("lever", r"lever\.co"),
     ("ashby", r"ashbyhq\.com"),
     ("linkedin", r"linkedin\.com"),
@@ -68,6 +69,17 @@ JD_WORDS = ("responsibilit", "qualification", "requirement", "you will", "you'll
 FORM_WORDS = ("first name", "last name", "resume/cv", "attach", "required field", "submit application",
               "enter manually", "locate me", "upload")
 APPLICATION_FRAME = re.compile(r"job_app|/apply\b|/application", re.I)
+ICIMS_JOB_LINKS_JS = r"""() => [...document.querySelectorAll('a[href]')].map(a => a.href)
+    .filter(h => /\.icims\.com\/jobs\/\d+/i.test(h))"""
+
+
+def icims_apply_link(links: list[str]) -> tuple[str | None, str | None]:
+    """A careers page that links to exactly one iCIMS job: (apply URL, iCIMS job id). Links
+    to several different jobs (a list page) give nothing."""
+    ids = {m.group(1) for h in links if (m := re.search(r"/jobs/(\d+)", h))}
+    if len(ids) != 1:
+        return None, None
+    return next((h for h in links if "/login" in h), links[0]), ids.pop()
 LOCATION_LINE = re.compile(
     r"^(?:(?:[A-Z][A-Za-z.'\- ]+, (?:[A-Z]{2}|[A-Z][a-z]+(?: [A-Z][a-z]+)*)(?:, [A-Z][A-Za-z ]+)?|Remote[^\n]{0,30})"
     r"(?:\s*[;|/]\s*|\s+or\s+|\s*$))+$")
@@ -386,6 +398,14 @@ def scrape(url: str) -> dict:
                 warnings.append("Workday description section didn't appear")
         time.sleep(1.5)  # let late scripts render
 
+        # A company careers site whose Apply button goes to an iCIMS portal.
+        try:
+            application_url, icims_id = icims_apply_link(page.main_frame.evaluate(ICIMS_JOB_LINKS_JS))
+        except Exception:  # noqa: BLE001
+            application_url, icims_id = None, None
+        if application_url and platform in ("generic", "icims"):
+            platform = "icims"
+
         frames = [f for f in page.frames if f.url and not f.url.startswith("about:")]
         # Application-form frames (e.g. Greenhouse's embedded job_app) never hold the JD.
         content_frames = [f for f in frames if not APPLICATION_FRAME.search(f.url)] or frames
@@ -433,7 +453,8 @@ def scrape(url: str) -> dict:
         page_text = "\n\n".join(t for t in texts if t)
         # Company: structured data, then an ATS link (most reliable), then the page title,
         # then the website's own domain.
-        ats_urls = [u for u in [page.url, url, *[f.url for f in frames]] if detect_platform(u) != "generic"]
+        ats_urls = [u for u in [page.url, url, application_url, *[f.url for f in frames]]
+                    if u and detect_platform(u) != "generic"]
         ats_name = next((c for u in ats_urls if (c := company_from_url(u, detect_platform(u)))), None)
         company_legal = ((org.get("name") if isinstance(org, dict) else org) or "").strip() or None
         company = (brand_name(company_legal, ats_name) if company_legal else None) \
@@ -470,11 +491,14 @@ def scrape(url: str) -> dict:
         "page_title": title,
         "platform": platform,
         "embedded_form_url": gh_frame if gh_frame and gh_frame != final_url else None,
+        "application_url": application_url if application_url and application_url != final_url else None,
         "company": company,
         "company_legal": company_legal if company_legal and company_legal != company else None,
         "role": role,
         "location": location,
-        "job_req_id": ld_identifier(post) or job_id_from_url(final_url, platform) or job_id_from_url(url, platform),
+        # The iCIMS job id comes first for iCIMS: fill.py finds the run's tab by it.
+        "job_req_id": (icims_id if platform == "icims" else None) or ld_identifier(post)
+                      or job_id_from_url(final_url, platform) or job_id_from_url(url, platform),
         "salary": ld_salary(post) or guess_salary(page_text),
         "employment_type": post.get("employmentType"),
         "date_posted": post.get("datePosted"),

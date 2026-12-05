@@ -23,15 +23,20 @@ Decisions that override the spec (private, gitignored):
     its own tab, so the tabs left open are only the ones that need the user.
   - `scrape.py` saves a posting to `jobs/<job_id>/` (jd.md, meta.json, page_text.txt,
     posting.png); JSON-LD first, then scored page sections; flags duplicates and
-    closed postings (redirect to the job list or "no longer accepting"; exit code 1).
+    closed postings (redirect to the job list or "no longer accepting"; exit code 1). A
+    company careers page with `?icims=1` or a link to exactly one iCIMS job is platform
+    `icims`, with that link as `application_url` and the iCIMS job id as `job_req_id`.
   - `build_resume.py` compiles + QA (FAIL = must fix, WARN = layout hints); private rules
     in `profile/qa_rules.yaml`.
   - `past_resumes.py` add/list for `profile/past_resumes/index.csv`. `build_resume.py
     --cover` builds cover letters.
-  - `fill.py` open/extract/apply/check/submit/code/outcome/runs; per-platform handlers in
-    `platforms/` (only `greenhouse.py` so far). Plans are `jobs/<id>/plan_pageN.json`.
-    Never fills hidden fields; submit refuses without `--approved` for a platform's first
-    3 runs (counts in `tracker/platform_runs.json`).
+  - `fill.py` open/extract/apply/check/next/submit/code/outcome/runs; per-platform handlers
+    in `platforms/` (`greenhouse.py`, `icims.py`). Plans are `jobs/<id>/plan_pageN.json`,
+    one per step on multi-step forms (`next` presses a step's Next, never the final
+    Submit). Never fills hidden fields; a `secret` answer types a creds.py secret into a
+    password field only, never printed or saved. Submit refuses without `--approved` for a
+    platform's first 3 runs (counts in `tracker/platform_runs.json`). Accounts it creates
+    are listed (no passwords) in `profile/<platform>_accounts.txt`.
   - `notion.py` check/find/upsert/sync against the tracker mapped in
     `profile/tracker.yaml`; CSV backup in `tracker/applications.csv`.
   - `inbox.py` check/code/link: Gmail INBOX read-only, prints only the code or link.
@@ -66,11 +71,38 @@ Decisions that override the spec (private, gitignored):
   in the local CSV. The only Notion note is `notion.py upsert --need`: one line on what the
   user must give or do, shown while a row is "Complete it" and cleared once it is Applied.
   Next: Phase 2b (Workday).
+- Phase 4, iCIMS part (started early while Workday was down): `platforms/icims.py`,
+  `fill.py next`, secret answers, account list, iCIMS detection in `scrape.py`. All 3
+  review runs submitted and confirmed, so iCIMS runs now auto-submit; two auto runs done.
+  Next: commit and push after the user OKs it. Open item: one portal's Major dropdown
+  showed "Computer Science" but stored "Computer Science (Embedded Focus)"; check review
+  pages for stored values.
 - Greenhouse notes: pages with smooth scrolling or shifting layout stall Playwright clicks,
   so dropdowns, checkboxes, and submit use the keyboard; cross-site form iframes need
   scroll-and-stitch screenshots. Company career sites with `?gh_jid=` links count as
   Greenhouse: `fill.py` follows the visible Apply button and refuses a form that is still
   collapsed or hidden on the page. Multi-select dropdowns are verified after filling. `fill.py apply` re-reads the form (up to
   twice) when planned fields appear only after earlier answers (race after Hispanic = No).
+- iCIMS notes: the portal runs inside the `icims_content_iframe` frame, and a step's form
+  can sit in a further nested frame (`icims_formFrame`); the handler uses whichever frame
+  shows fields. Uploading the resume posts the step and reloads it with parsed data, so
+  plans list the resume first. Country/State use iCIMS's own dropdown (hidden `<select>`,
+  visible `_icimsDropdown` proxy with a search box). Steps also carry "Finish Later" /
+  "Save & Return Later" submit buttons before Next, which the handler never presses. Login
+  and step 1's Next are behind hCaptcha: a showing puzzle returns `captcha`, the tab is
+  brought forward with the puzzle in view, and the user solves it (a refresh clears the
+  step). After the final Submit a blank page shows before the confirmation, so `moved`
+  needs a page with fields and confirmations are read from every frame. The handler only
+  presses buttons labelled Next / Continue / Submit / Update Profile / Log in (never Show
+  More/Less, which add or delete entries), prefers plain "Submit" over "Submit & Print"
+  (that one stops on a print-options page; its "return to iForms" link continues), and
+  reads "Step X of Y" plus "(1/2)" sub-forms to tell `next` from the final submit. Some
+  portals email a verification link before the profile ("Start Your Application" behind a
+  `tracking.icims.com/f/` redirect). "Add More (Education)" etc. reveal a hidden
+  `-2_` entry on the same page (no reload). Some portals rename the uploaded resume
+  (`Resume<timestamp>.pdf`). An expired hCaptcha can leave Submit spinning with no
+  puzzle: reload the page and refill (files first, then Add More, then the rest). Logins
+  can time out (redirect to the jobs list) and a passkey prompt is dismissed with "Remind
+  me later".
 - PDF QA uses PyMuPDF (pip) instead of Poppler: page count, `get_text()` for wrapping and
   ATS checks, `get_pixmap(dpi=90)` for `preview.png`.

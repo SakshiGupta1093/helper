@@ -4,6 +4,7 @@
     .venv\\Scripts\\python src\\fill.py extract <job_id> [--page N]   list fields -> jobs\\<job_id>\\fields_pageN.json
     .venv\\Scripts\\python src\\fill.py apply <job_id> [--page N]     fill from plan_pageN.json, verify, screenshot
     .venv\\Scripts\\python src\\fill.py check <job_id> [--page N]     re-read values and errors (changes nothing)
+    .venv\\Scripts\\python src\\fill.py next <job_id> [--page N]      multi-step forms: press this step's Next
     .venv\\Scripts\\python src\\fill.py submit <job_id> [--approved]  click Submit, report the outcome
     .venv\\Scripts\\python src\\fill.py code <job_id> <code>          type an emailed security code, submit again
     .venv\\Scripts\\python src\\fill.py outcome <job_id>              check for a confirmation without clicking
@@ -13,8 +14,11 @@ plan_pageN.json (written by Claude Code):
     {"answers": [{"key": "first_name", "value": "..."},
                  {"key": "resume", "file": "jobs/<job_id>/<resume>.pdf"},
                  {"key": "gdpr_consent", "check": true},
-                 {"key": "question_123", "values": ["A", "B"]}],
+                 {"key": "question_123", "values": ["A", "B"]},
+                 {"key": "PersonProfileFields.Password", "secret": "account_password"}],
      "skip": [{"key": "question_456", "reason": "AI-directed question"}]}
+A "secret" answer names a creds.py secret; its value is typed only into password fields and
+never printed or saved.
 
 First-3 rule: until a platform has 3 confirmed submissions, `submit` refuses to run
 without --approved (passed only after the user types "submit").
@@ -64,12 +68,17 @@ def runs() -> dict:
 
 # ---------------------------------------------------------------- browser
 
-def find_tab(ctx, folder: Path, meta: dict):
+def find_tab(ctx, folder: Path, meta: dict, handler=None):
     run = load_json(folder / "run.json", {}) or {}
     known = [u for u in (run.get("form_page_url"), meta.get("final_url"), meta.get("url")) if u]
     for u in known:
         for p in ctx.pages:
             if p.url == u or p.url.split("#")[0] == u.split("#")[0]:
+                return p
+    # Multi-step portals change the URL as the run goes on (login codes, step pages).
+    if handler is not None and hasattr(handler, "owns_tab"):
+        for p in ctx.pages:
+            if handler.owns_tab(p.url, meta):
                 return p
     page = ctx.new_page()
     page.goto(meta.get("final_url") or meta["url"], wait_until="domcontentloaded", timeout=60000)
@@ -82,7 +91,7 @@ def find_tab(ctx, folder: Path, meta: dict):
 
 def form_for(ctx, folder: Path, meta: dict):
     handler = platforms.load(meta.get("platform", "generic"))
-    page = find_tab(ctx, folder, meta)
+    page = find_tab(ctx, folder, meta, handler)
     page.bring_to_front()
     frame = handler.open_form(page)
     if frame is None:
@@ -228,6 +237,10 @@ def cmd_extract(job_id: str, page_no: int) -> int:
     with browser.attach() as ctx:
         handler, page, frame = form_for(ctx, folder, meta)
         fields = handler.extract(frame)
+        if page_no > 1:  # reaching this page means the previous one went through (e.g. after a CAPTCHA)
+            added = record_account(folder, meta, handler.NAME, page_no - 1, page.url)
+            if added:
+                print(f"Account recorded in profile/{handler.NAME}_accounts.txt: {added}")
         save_json(folder / f"fields_page{page_no}.json", {
             "page": page_no, "platform": handler.NAME, "url": page.url, "frame_url": frame.url,
             "extracted_at": datetime.now().isoformat(timespec="seconds"), "fields": fields})
@@ -246,6 +259,17 @@ def resolve_file(path: str) -> str:
     if p.suffix.lower() == ".tex":
         raise FillError("upload the PDF, never the .tex")
     return str(p)
+
+
+def secret_value(name: str, field: dict) -> str:
+    """A saved secret for a password field (never a visible text field). Never printed."""
+    if field.get("kind") != "password":
+        raise FillError(f"secret answers go only into password fields; [{field['key']}] is {field.get('kind')}")
+    import creds
+    value = creds.get_secret(name)
+    if not value:
+        raise FillError(f"secret {name!r} isn't saved (creds.py set {name})")
+    return value
 
 
 def attached(frame, path: str) -> bool:
@@ -281,13 +305,22 @@ def cmd_apply(job_id: str, page_no: int) -> int:
                 if field is None:
                     waiting.append(ans)
                     continue
+                secret = None
                 try:
                     if "file" in ans:
                         ans = {**ans, "file": resolve_file(ans["file"])}
+                    if "secret" in ans:
+                        secret = secret_value(ans["secret"], field)
+                        ans = {**ans, "value": secret}
                     detail = handler.apply_answer(frame, field, ans)
+                    if secret is not None:
+                        detail = "(secret entered)"
                     results.append({"key": field["key"], "ok": True, "detail": detail})
                 except Exception as exc:  # noqa: BLE001  (report every field, keep going)
-                    results.append({"key": field["key"], "ok": False, "detail": f"{type(exc).__name__}: {exc}"[:300]})
+                    msg = f"{type(exc).__name__}: {exc}"[:300]
+                    if secret:
+                        msg = msg.replace(secret, "<secret>")
+                    results.append({"key": field["key"], "ok": False, "detail": msg})
                 handler.pause()
             if not waiting or attempt == 2:
                 break
@@ -333,6 +366,54 @@ def cmd_check(job_id: str, page_no: int) -> int:
     empty = [f for f in fields if f["required"] and f.get("visible", True) and f.get("value") in ("", [], False, None)]
     print(f"\n{len(empty)} required field(s) empty; {sum(bool(f.get('error')) for f in fields)} showing errors")
     return 1 if empty else 0
+
+
+def record_account(folder: Path, meta: dict, platform: str, page_no: int, url: str) -> str | None:
+    """Once a step that used the account password went through, note the company in
+    profile/<platform>_accounts.txt (each company's portal has its own account). Names and
+    sites only, never passwords. Returns the line added, if any."""
+    plan = load_json(folder / f"plan_page{page_no}.json", {}) or {}
+    if not any("secret" in a for a in plan.get("answers", [])):
+        return None
+    from urllib.parse import urlparse
+    host = urlparse(url).netloc.lower()
+    path = ROOT / "profile" / f"{platform}_accounts.txt"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    if any(f"| {host} |" in ln for ln in lines):
+        return None
+    if not lines:
+        lines = [f"# {platform} accounts helper created or signed in to (shared account_password; "
+                 "no passwords here). company | site | first used | job_id"]
+    line = f"{meta.get('company') or '?'} | {host} | {datetime.now():%Y-%m-%d} | {meta.get('job_id')}"
+    path.write_text("\n".join(lines + [line]) + "\n", encoding="utf-8")
+    return line
+
+
+def cmd_next(job_id: str, page_no: int) -> int:
+    """Multi-step forms: press this step's Next (never the final Submit) and report where
+    the form went: moved | errors | captcha | needs_code | unknown."""
+    folder = job_dir(job_id)
+    meta = load_json(folder / "meta.json")
+    with browser.attach() as ctx:
+        handler, page, frame = form_for(ctx, folder, meta)
+        if not hasattr(handler, "next_step"):
+            raise FillError(f"{handler.NAME} forms are single-page; use submit")
+        result = handler.next_step(page, frame)
+        if result["status"] == "moved":
+            added = record_account(folder, meta, handler.NAME, page_no, page.url)
+            if added:
+                result["account_recorded"] = f"profile/{handler.NAME}_accounts.txt: {added}"
+        else:
+            screenshot(page, folder / f"next_page{page_no}_{result['status']}.png", handler.find_form(page, timeout_s=2))
+            if result["status"] == "captcha" and hasattr(handler, "reveal_challenge"):
+                handler.reveal_challenge(page)  # the screenshot scrolled the page; show the puzzle again
+        run = load_json(folder / "run.json", {}) or {}
+        run["form_page_url"] = page.url
+        run.setdefault("steps", []).append({"at": datetime.now().isoformat(timespec="seconds"), "from_page": page_no,
+                                            **result})
+        save_json(folder / "run.json", run)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0 if result["status"] == "moved" else 1
 
 
 def confirm_frame(page, text: str):
@@ -410,7 +491,7 @@ def cmd_outcome(job_id: str) -> int:
         return 0
     with browser.attach() as ctx:
         handler = platforms.load(meta.get("platform", "generic"))
-        page = find_tab(ctx, folder, meta)
+        page = find_tab(ctx, folder, meta, handler)
         result = handler.outcome(page)
         if result["status"] in ("confirmed", "needs_code", "captcha"):
             return finish(job_id, folder, page, handler, result)
@@ -419,12 +500,14 @@ def cmd_outcome(job_id: str) -> int:
 
 
 def main() -> int:
+    # Forms carry characters the Windows console can't encode (currency symbols, ✓); never crash on them.
+    sys.stdout.reconfigure(errors="replace")
     p = argparse.ArgumentParser(description="Fill a job application form.")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("open", "extract", "apply", "check", "submit", "code", "outcome"):
+    for name in ("open", "extract", "apply", "check", "next", "submit", "code", "outcome"):
         s = sub.add_parser(name)
         s.add_argument("job_id")
-        if name in ("extract", "apply", "check"):
+        if name in ("extract", "apply", "check", "next"):
             s.add_argument("--page", type=int, default=1)
         if name == "submit":
             s.add_argument("--approved", action="store_true")
@@ -447,6 +530,8 @@ def main() -> int:
             return cmd_apply(a.job_id, a.page)
         if a.cmd == "check":
             return cmd_check(a.job_id, a.page)
+        if a.cmd == "next":
+            return cmd_next(a.job_id, a.page)
         if a.cmd == "submit":
             return cmd_submit(a.job_id, a.approved)
         if a.cmd == "outcome":

@@ -7,8 +7,9 @@ window, tracks the application in Notion, and handles email verification codes.
 Claude Code does the thinking (tailoring, deciding answers). The Python scripts here only
 do mechanical work, and none of them call an LLM API.
 
-> Status: Phase 2a. `/tailor` and `/apply` work on Greenhouse (embedded or hosted forms).
-> Workday, iCIMS, and other sites arrive in later phases.
+> Status: `/tailor` and `/apply` work on Greenhouse (embedded or hosted forms). iCIMS
+> (multi-step, with account creation) is in testing. Workday and other sites arrive in
+> later phases.
 
 ## Setup
 
@@ -125,7 +126,14 @@ own. It stops for CAPTCHAs, sign-ins, questions your files can't answer, and any
 unexpected. Emailed security codes are read from Gmail automatically.
 
 The first time a site needs a login, sign in once in the helper Chrome window; the
-`browser_profile/` folder keeps you signed in.
+`browser_profile/` folder keeps you signed in. Sites that need an account (iCIMS) get one
+made with your email and the saved `account_password`; the password is filled from
+Windows Credential Manager and never written to a file. The companies are listed in
+`profile/<platform>_accounts.txt`.
+
+When a CAPTCHA appears, helper brings its tab to the front with the puzzle in view.
+Solve it in the helper Chrome window (a separate window from your everyday Chrome) and
+don't refresh the page, since that clears the step.
 
 The scripts behind it can also run on their own:
 
@@ -135,6 +143,8 @@ The scripts behind it can also run on their own:
 .venv\Scripts\python src\build_resume.py jobs\<job_id>\<file>.tex   # compile + QA report
 .venv\Scripts\python src\past_resumes.py list             # resumes available to start from
 .venv\Scripts\python src\fill.py extract <job_id>         # list the form's fields
+.venv\Scripts\python src\fill.py next <job_id> --page N   # multi-step forms: go to the next step
+.venv\Scripts\python src\fill.py outcome <job_id>         # check for a confirmation (clicks nothing)
 .venv\Scripts\python src\fill.py runs                     # submitted runs per platform
 .venv\Scripts\python src\notion.py check                  # tracker connection and columns
 .venv\Scripts\python src\notion.py find --company "Acme"  # what's already tracked

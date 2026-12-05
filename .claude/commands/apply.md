@@ -14,9 +14,9 @@ narrating each step. Stop only where a step says to. Scripts run as
 Run `fill.py runs`. If the posting's platform has fewer than 3 submitted runs, this is a
 **review run**: get an OK on the resume (step 3) and stop before submit (step 7).
 Otherwise it's an **auto run**: no resume OK, no pre-submit wait.
-If `fill.py` doesn't support the platform yet (only Greenhouse today), do steps 1 to 3,
-then tell the user the form needs filling by hand. Record that with `--add-note`, and with
-`--need "Fill <company>'s form yourself: <form URL>. Answers and files: jobs/<job_id>/..."`.
+If `fill.py` doesn't support the platform yet (Greenhouse and iCIMS today; see `fill.py runs`),
+do steps 1 to 3, then tell the user the form needs filling by hand. Record that with
+`--add-note`, and with `--need "Fill <company>'s form yourself: <form URL>. Answers and files: jobs/<job_id>/..."`.
 
 ## 1. Scrape, duplicates, eligibility
 - Do `/tailor` step 1: scrape, read `jd.md`, `page_text.txt`, and the meta, and fix the
@@ -41,8 +41,11 @@ Do `/tailor` steps 4 and 5: tailor the resume, then build it and fix every FAIL 
 ## 4. Open the form and extract fields
 Run `fill.py open <job_id>`, then `fill.py extract <job_id> --page 1`. Read the list. Full
 labels, help text, and options are in `jobs/<job_id>/fields_page1.json`.
-- If the form wants a sign-in or an account, stop and tell the user. Accounts arrive with
-  Workday.
+- **Greenhouse** is one page. **iCIMS** is several steps (see "Multi-step forms" below).
+- **Accounts** (iCIMS; Workday later): create them with the `answers.yaml` email as login and
+  the shared password as a `secret` answer (step 5). Never type, print, or save the password
+  itself. `fill.py` notes each company in `profile/<platform>_accounts.txt`. An email code or
+  link goes through `inbox.py`. SMS or authenticator 2FA: stop.
 
 ## 5. Plan the answers (`jobs/<job_id>/plan_page1.json`)
 The format is in `fill.py`'s docstring. Use each field's `key`.
@@ -65,8 +68,12 @@ The format is in `fill.py`'s docstring. Use each field's `key`.
   Signature dates get today's date.
 - **Free-text questions** ("Why this company?"): write 2 to 4 specific sentences from
   the JD and the tailored resume. Follow the no-fabrication rules and use no em dashes.
+- **Passwords:** `{"key": "<password field>", "secret": "account_password"}` for the password
+  and its confirm box. `fill.py` takes it from Credential Manager and types it only into
+  password fields.
 - **Uploads:**
-  - Resume: always the tailored PDF in `jobs/<job_id>/`.
+  - Resume: always the tailored PDF in `jobs/<job_id>/`. On iCIMS, list the resume first:
+    uploading it reloads the step and replaces what's typed with the parsed resume.
   - Transcripts and other documents: the files under `documents` in `answers.yaml`,
     following its rules. If a required upload isn't there, ask.
   - Required cover letter: write one from `templates/cover_letter_template.tex` and the
@@ -97,6 +104,31 @@ The format is in `fill.py`'s docstring. Use each field's `key`.
   - a written cover letter
   - skipped AI-directed questions
 
+## Multi-step forms (iCIMS)
+Each step is a page N: `extract --page N`, write `plan_pageN.json`, `apply --page N`,
+`check --page N`, look at `screenshot_pageN.png`, then `fill.py next <job_id> --page N`.
+Repeat with N+1 until the step's button is the final Submit (`next` refuses to press it),
+then go to step 7.
+- `next` results: `moved` (extract the next page), `errors` (fix and re-apply), `captcha`,
+  `needs_code`, `unknown` (stop, show the screenshot).
+- `captcha`: `fill.py` brings the tab to the front and scrolls the puzzle into view. Ask the
+  user to solve it in **helper's Chrome** (the separate window helper opened, not her own
+  Chrome) and **not to refresh** (a refresh clears the step). Once she says done, the step
+  goes on by itself: run `extract --page N+1`.
+- Login: the email-only first page (if shown) is page N like any other; a returning
+  account's password is a `secret` answer.
+- Email verification link ("please verify your email by clicking the link we sent"): run
+  `inbox.py link --sender icims --since-minutes 30 --wait 180 --contains "tracking\.icims\.com/f/"`
+  and open the link in the same tab (the portal's form then shows), then `extract`.
+- Upload files first, each in its own pass (an upload can reload the step), then re-extract.
+- Second education/work entries: click the "Add More (...)" link first (it reveals `-2_`
+  fields on the same page), re-extract, then plan both entries.
+- Multi-select lists take `"values": [...]`.
+- A "review your application" form repeats the profile: compare every value with what was
+  entered and correct mismatches there before signing.
+- The last step can be a nested form (the handler finds its frame). Required free-text
+  boxes with nothing true to say get "N/A" plus a short reason.
+
 ## 7. Submit
 - **Review run:** show a compact pre-submit summary:
   - every question with its answer
@@ -112,13 +144,14 @@ The format is in `fill.py`'s docstring. Use each field's `key`.
 - **Auto run:** run `fill.py submit <job_id>`.
 - **Outcome:**
   - `confirmed`: go to step 8.
-  - `needs_code`: run `inbox.py code --sender greenhouse --since-minutes 15 --wait 180`,
+  - `needs_code`: run `inbox.py code --sender <greenhouse|icims> --since-minutes 15 --wait 180`,
     then `fill.py code <job_id> <code>`. If no code arrives, stop and ask.
-  - `captcha`: stop. Ask the user to solve it in the Chrome window, then run
+  - `captcha`: stop. Ask the user to solve it in helper's Chrome window, then run
     `fill.py outcome <job_id>`. Never click Submit twice.
   - `errors`: fix the fields and submit again.
     - Review run: if a fix changes an answer, show it and ask again first.
-  - `unknown`: stop. Show the screenshot and ask.
+  - `unknown`: run `fill.py outcome <job_id>` (reads the page, clicks nothing). If that
+    doesn't say `confirmed`, stop. Show the screenshot and ask. Never click Submit twice.
 
 ## 8. After submit
 - Run `notion.py upsert <job_id> --status applied --applied-date today --resume jobs/<job_id>/<resume>.pdf --add-note "submitted"`.
@@ -146,5 +179,6 @@ needs, and give its URL. Close any other tab the run opened. Stop for any of the
 - an AI-use question
 - CAPTCHA
 - SMS or authenticator 2FA
-- a sign-in or account wall
+- a sign-in wall for an account that `profile/<platform>_accounts.txt` doesn't list (she may
+  have made it with another password)
 - an unexpected page or error
