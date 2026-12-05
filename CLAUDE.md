@@ -74,7 +74,7 @@ Decisions that override the spec (private, gitignored):
 - Phase 4, iCIMS part (started early while Workday was down): `platforms/icims.py`,
   `fill.py next`, secret answers, account list, iCIMS detection in `scrape.py`. All 3
   review runs submitted and confirmed, so iCIMS runs now auto-submit; two auto runs done.
-  Next: commit and push after the user OKs it. Open item: one portal's Major dropdown
+  Committed and pushed. Open item: one portal's Major dropdown
   showed "Computer Science" but stored "Computer Science (Embedded Focus)"; check review
   pages for stored values.
 - Greenhouse notes: pages with smooth scrolling or shifting layout stall Playwright clicks,
