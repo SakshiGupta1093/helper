@@ -14,7 +14,7 @@ narrating each step. Stop only where a step says to. Scripts run as
 Run `fill.py runs`. If the posting's platform has fewer than 3 submitted runs, this is a
 **review run**: get an OK on the resume (step 3) and stop before submit (step 7).
 Otherwise it's an **auto run**: no resume OK, no pre-submit wait.
-If `fill.py` doesn't support the platform yet (Greenhouse and iCIMS today; see `fill.py runs`),
+If `fill.py` doesn't support the platform yet (Greenhouse, iCIMS, and Jobvite today; see `fill.py runs`),
 do steps 1 to 3, then tell the user the form needs filling by hand. Record that with
 `--add-note`, and with `--need "Fill <company>'s form yourself: <form URL>. Answers and files: jobs/<job_id>/..."`.
 
@@ -41,7 +41,8 @@ Do `/tailor` steps 4 and 5: tailor the resume, then build it and fix every FAIL 
 ## 4. Open the form and extract fields
 Run `fill.py open <job_id>`, then `fill.py extract <job_id> --page 1`. Read the list. Full
 labels, help text, and options are in `jobs/<job_id>/fields_page1.json`.
-- **Greenhouse** is one page. **iCIMS** is several steps (see "Multi-step forms" below).
+- **Greenhouse** is one page. **iCIMS** and **Jobvite** are several steps (see "Multi-step
+  forms" below).
 - **Accounts** (iCIMS; Workday later): create them with the `answers.yaml` email as login and
   the shared password as a `secret` answer (step 5). Never type, print, or save the password
   itself. `fill.py` notes each company in `profile/<platform>_accounts.txt`. An email code or
@@ -104,7 +105,7 @@ The format is in `fill.py`'s docstring. Use each field's `key`.
   - a written cover letter
   - skipped AI-directed questions
 
-## Multi-step forms (iCIMS)
+## Multi-step forms (iCIMS, Jobvite)
 Each step is a page N: `extract --page N`, write `plan_pageN.json`, `apply --page N`,
 `check --page N`, look at `screenshot_pageN.png`, then `fill.py next <job_id> --page N`.
 Repeat with N+1 until the step's button is the final Submit (`next` refuses to press it),

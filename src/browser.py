@@ -91,11 +91,23 @@ def attach():
     start()
     pw = sync_playwright().start()
     try:
-        browser = pw.chromium.connect_over_cdp(CDP_URL)
-        context = browser.contexts[0] if browser.contexts else browser.new_context()
+        context = _connect(pw)
+        # Chrome's Memory Saver discards background tabs, and a connection doesn't see a
+        # discarded tab even after it is shown again. Show those tabs, then reconnect.
+        seen = {p.url for p in context.pages}
+        if wake_tabs(lambda url: url not in seen):
+            pw.stop()
+            time.sleep(2)
+            pw = sync_playwright().start()
+            context = _connect(pw)
         yield context
     finally:
         pw.stop()  # drops the connection only; Chrome keeps running
+
+
+def _connect(pw):
+    browser = pw.chromium.connect_over_cdp(CDP_URL)
+    return browser.contexts[0] if browser.contexts else browser.new_context()
 
 
 def _pages() -> list[dict]:
@@ -105,6 +117,18 @@ def _pages() -> list[dict]:
 
 def list_tabs() -> list[dict]:
     return [{"title": t.get("title", ""), "url": t.get("url", "")} for t in _pages()]
+
+
+def wake_tabs(matches) -> int:
+    """Chrome's Memory Saver discards background tabs, and an attached script can't see a
+    discarded tab until it is shown again. Show (activate) every tab whose URL passes
+    `matches(url)`; returns how many."""
+    n = 0
+    for t in _pages():
+        if matches(t.get("url", "")):
+            urllib.request.urlopen(f"{CDP_URL}/json/activate/{t['id']}", timeout=5).close()
+            n += 1
+    return n
 
 
 def close_page(page) -> bool:

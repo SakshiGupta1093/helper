@@ -21,7 +21,8 @@ A "secret" answer names a creds.py secret; its value is typed only into password
 never printed or saved.
 
 First-3 rule: until a platform has 3 confirmed submissions, `submit` refuses to run
-without --approved (passed only after the user types "submit").
+without --approved (passed only after the user types "submit"). A platform the user has
+cleared early is listed under "auto_ok" in tracker/platform_runs.json.
 Exit codes: 0 ok, 1 something failed (see output), 2 usage, 3 needs the user's approval.
 """
 
@@ -66,20 +67,39 @@ def runs() -> dict:
     return load_json(RUNS_FILE, {}) or {}
 
 
+def needs_review(platform: str) -> bool:
+    """A platform's first runs wait for the user's "submit", unless she has already said
+    its runs may go on their own (`auto_ok` in tracker/platform_runs.json)."""
+    counts = runs()
+    return counts.get(platform, 0) < REVIEW_RUNS and platform not in counts.get("auto_ok", [])
+
+
 # ---------------------------------------------------------------- browser
+
+def _tab_matcher(known: list[str], meta: dict, handler):
+    def matches(url: str) -> bool:
+        if any(url == u or url.split("#")[0] == u.split("#")[0] for u in known):
+            return True
+        # Multi-step portals change the URL as the run goes on (login codes, step pages).
+        return bool(handler is not None and hasattr(handler, "owns_tab") and handler.owns_tab(url, meta))
+    return matches
+
+
+def _scan_tabs(ctx, known: list[str], matches):
+    for u in known:  # exact URL matches first
+        for p in ctx.pages:
+            if p.url == u or p.url.split("#")[0] == u.split("#")[0]:
+                return p
+    return next((p for p in ctx.pages if matches(p.url)), None)
+
 
 def find_tab(ctx, folder: Path, meta: dict, handler=None):
     run = load_json(folder / "run.json", {}) or {}
     known = [u for u in (run.get("form_page_url"), meta.get("final_url"), meta.get("url")) if u]
-    for u in known:
-        for p in ctx.pages:
-            if p.url == u or p.url.split("#")[0] == u.split("#")[0]:
-                return p
-    # Multi-step portals change the URL as the run goes on (login codes, step pages).
-    if handler is not None and hasattr(handler, "owns_tab"):
-        for p in ctx.pages:
-            if handler.owns_tab(p.url, meta):
-                return p
+    matches = _tab_matcher(known, meta, handler)
+    page = _scan_tabs(ctx, known, matches)  # (browser.attach() already woke discarded tabs)
+    if page is not None:
+        return page
     page = ctx.new_page()
     page.goto(meta.get("final_url") or meta["url"], wait_until="domcontentloaded", timeout=60000)
     try:
@@ -460,7 +480,7 @@ def cmd_submit(job_id: str, approved: bool) -> int:
     meta = load_json(folder / "meta.json")
     platform = meta.get("platform", "generic")
     done = runs().get(platform, 0)
-    if done < REVIEW_RUNS and not approved:
+    if needs_review(platform) and not approved:
         print(f"Not submitted: {platform} has {done} confirmed run(s); the first {REVIEW_RUNS} need the user's "
               f"'submit' before rerunning with --approved.")
         return 3
@@ -520,7 +540,7 @@ def main() -> int:
             counts = runs()
             for name in platforms.SUPPORTED:
                 n = counts.get(name, 0)
-                print(f"{name:<12} {n} submitted{'  (review before submit)' if n < REVIEW_RUNS else ''}")
+                print(f"{name:<12} {n} submitted{'  (review before submit)' if needs_review(name) else ''}")
             return 0
         if a.cmd == "open":
             return cmd_open(a.job_id)

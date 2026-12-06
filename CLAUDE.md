@@ -18,7 +18,8 @@ Decisions that override the spec (private, gitignored):
 ## Layout
 - `src/` scripts:
   - `browser.py` opens/attaches to helper's Chrome (CDP on 127.0.0.1:9333, profile in
-    `browser_profile/`). `attach()` is the context manager other scripts use.
+    `browser_profile/`). `attach()` is the context manager other scripts use; it shows
+    tabs Chrome's Memory Saver discarded (a connection can't see them) and reconnects.
     `browser.py close <url text>` closes matching tabs. A confirmed `fill.py submit` closes
     its own tab, so the tabs left open are only the ones that need the user.
   - `scrape.py` saves a posting to `jobs/<job_id>/` (jd.md, meta.json, page_text.txt,
@@ -26,16 +27,19 @@ Decisions that override the spec (private, gitignored):
     closed postings (redirect to the job list or "no longer accepting"; exit code 1). A
     company careers page with `?icims=1` or a link to exactly one iCIMS job is platform
     `icims`, with that link as `application_url` and the iCIMS job id as `job_req_id`.
-  - `build_resume.py` compiles + QA (FAIL = must fix, WARN = layout hints); private rules
-    in `profile/qa_rules.yaml`.
+    `jobvite.com` URLs are platform `jobvite`.
+  - `build_resume.py` compiles + QA (FAIL = must fix, WARN = layout hints; a wrapped skill
+    row is only noted, since one page is what matters); private rules in
+    `profile/qa_rules.yaml`.
   - `past_resumes.py` add/list for `profile/past_resumes/index.csv`. `build_resume.py
     --cover` builds cover letters.
   - `fill.py` open/extract/apply/check/next/submit/code/outcome/runs; per-platform handlers
-    in `platforms/` (`greenhouse.py`, `icims.py`). Plans are `jobs/<id>/plan_pageN.json`,
+    in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`). Plans are `jobs/<id>/plan_pageN.json`,
     one per step on multi-step forms (`next` presses a step's Next, never the final
     Submit). Never fills hidden fields; a `secret` answer types a creds.py secret into a
     password field only, never printed or saved. Submit refuses without `--approved` for a
-    platform's first 3 runs (counts in `tracker/platform_runs.json`). Accounts it creates
+    platform's first 3 runs (counts in `tracker/platform_runs.json`; platforms the user
+    cleared early are listed there under `auto_ok`). Accounts it creates
     are listed (no passwords) in `profile/<platform>_accounts.txt`.
   - `notion.py` check/find/upsert/sync against the tracker mapped in
     `profile/tracker.yaml`; CSV backup in `tracker/applications.csv`.
@@ -77,6 +81,9 @@ Decisions that override the spec (private, gitignored):
   Committed and pushed. Open item: one portal's Major dropdown
   showed "Computer Science" but stored "Computer Science (Embedded Focus)"; check review
   pages for stored values.
+- Phase 4, Jobvite part: `platforms/jobvite.py`. 2 review runs submitted and confirmed;
+  the user cleared Jobvite to auto-submit without a third (`auto_ok` in
+  `tracker/platform_runs.json`). Committed and pushed. Next: JazzHR.
 - Greenhouse notes: pages with smooth scrolling or shifting layout stall Playwright clicks,
   so dropdowns, checkboxes, and submit use the keyboard; cross-site form iframes need
   scroll-and-stitch screenshots. Company career sites with `?gh_jid=` links count as
@@ -104,5 +111,15 @@ Decisions that override the spec (private, gitignored):
   puzzle: reload the page and refill (files first, then Add More, then the rest). Logins
   can time out (redirect to the jobs list) and a passkey prompt is dismissed with "Remind
   me later".
+- Jobvite notes: an AngularJS page (`/job/<id>/apply`; the handler clicks the posting's
+  own Apply, never "Apply with LinkedIn/Indeed"). Two steps so far: personal info and
+  questions (native selects), then Voluntary Self Identification; the last step's button
+  is "Send Application", which `next` refuses. Steps swap in place, so `moved` means the
+  visible fields changed. Files go in through attachment buttons (resume "Select", "Add
+  Cover Letter") whose menu holds a "File" input; the resume is parsed and pre-fills name,
+  email, and phone, so upload it first and re-extract. Radio inputs are hidden behind
+  drawn icons, so the handler clicks the option's label. Date boxes are native (plans can
+  say "today"; Chrome may show them day-first). There's no Back button: to change an
+  earlier step, reload the page and refill. Confirmation reads "Application Sent!".
 - PDF QA uses PyMuPDF (pip) instead of Poppler: page count, `get_text()` for wrapping and
   ATS checks, `get_pixmap(dpi=90)` for `preview.png`.

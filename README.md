@@ -7,9 +7,9 @@ window, tracks the application in Notion, and handles email verification codes.
 Claude Code does the thinking (tailoring, deciding answers). The Python scripts here only
 do mechanical work, and none of them call an LLM API.
 
-> Status: `/tailor` and `/apply` work on Greenhouse (embedded or hosted forms). iCIMS
-> (multi-step, with account creation) is in testing. Workday and other sites arrive in
-> later phases.
+> Status: `/tailor` and `/apply` work on Greenhouse (embedded or hosted forms) and iCIMS
+> (multi-step, with account creation) and Jobvite. JazzHR is in progress. Workday and
+> other sites arrive in later phases.
 
 ## Setup
 

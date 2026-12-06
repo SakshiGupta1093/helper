@@ -225,7 +225,8 @@ def build(tex_path: Path, cover: bool = False) -> dict:
                 return norm(rows[j]["text"])
         return ""
 
-    # C8: project headers and skill rows on one line
+    # C8: project headers on one line. Skill rows may wrap (the user's call: one page is
+    # what matters), so a wrapped row is only noted.
     header_idx = []
     for p in projects:
         key = norm(p["name"])[:30]
@@ -236,10 +237,13 @@ def build(tex_path: Path, cover: bool = False) -> dict:
         header_idx.append(idx)
         if p["stack"] and not ends_with_item(rows[idx]["text"], p["stack"].split(",")[-1]):
             warns.append(f"project header wraps to a second line: '{p['name'][:40]}' (C8). Shorten the name or stack")
+    wrapped = []
     for s in parse_skill_rows(tex):
         idx = next((i for i, r in enumerate(rows) if norm(r["text"]).startswith(norm(s["label"]))), None)
         if idx is not None and not ends_with_item(rows[idx]["text"], s["last"]):
-            warns.append(f"skill row wraps to a second line: '{s['label']}' (C8). Drop or shorten an item")
+            wrapped.append(s["label"])
+    if wrapped:
+        info["skill_rows_wrapped"] = wrapped
 
     # C6: even gaps between projects
     gaps = [round(rows[i]["y0"] - rows[i - 1]["y1"], 1) for i in header_idx[1:] if i > 0]
