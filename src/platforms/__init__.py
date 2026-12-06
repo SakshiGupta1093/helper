@@ -21,7 +21,7 @@ class FillError(RuntimeError):
     """A field couldn't be filled as planned."""
 
 
-SUPPORTED = ("greenhouse", "icims", "jobvite")
+SUPPORTED = ("greenhouse", "icims", "jobvite", "jazzhr")
 
 
 def load(platform: str):

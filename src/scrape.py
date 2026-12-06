@@ -40,6 +40,7 @@ PLATFORMS = [
     # icims=1 marks a company careers site (e.g. Jibe) whose Apply goes to an iCIMS portal.
     ("icims", r"icims\.com|[?&]icims=1\b"),
     ("jobvite", r"jobvite\.com"),
+    ("jazzhr", r"applytojob\.com"),
     ("lever", r"lever\.co"),
     ("ashby", r"ashbyhq\.com"),
     ("linkedin", r"linkedin\.com"),
@@ -127,6 +128,8 @@ def company_from_url(url: str, platform: str) -> str | None:
         return host.split(".")[0]
     elif platform in ("lever", "ashby", "jobvite") and parts:
         return parts[0]
+    elif platform == "jazzhr":
+        return host.split(".")[0]
     elif platform == "icims":
         return re.sub(r"^(careers|jobs|uscareers|external)-", "", host.split(".")[0])
     elif platform == "generic":
@@ -146,6 +149,7 @@ def job_id_from_url(url: str, platform: str) -> str | None:
         "workday": r"_((?:JR|R|REQ)?-?\d{3,}[\w-]*)$",
         "icims": r"/jobs/(\d+)",
         "jobvite": r"/job/([A-Za-z0-9]+)",
+        "jazzhr": r"/apply/([A-Za-z0-9]+)",
         "lever": r"/([0-9a-f-]{36})",
         "ashby": r"/([0-9a-f-]{36})",
         "linkedin": r"/view/(?:[^/]*-)?(\d{6,})",

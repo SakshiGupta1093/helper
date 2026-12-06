@@ -8,7 +8,7 @@ Claude Code does the thinking (tailoring, deciding answers). The Python scripts 
 do mechanical work, and none of them call an LLM API.
 
 > Status: `/tailor` and `/apply` work on Greenhouse (embedded or hosted forms) and iCIMS
-> (multi-step, with account creation) and Jobvite. JazzHR is in progress. Workday and
+> (multi-step, with account creation) and Jobvite. JazzHR is in testing. Workday and
 > other sites arrive in later phases.
 
 ## Setup

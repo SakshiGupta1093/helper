@@ -27,14 +27,14 @@ Decisions that override the spec (private, gitignored):
     closed postings (redirect to the job list or "no longer accepting"; exit code 1). A
     company careers page with `?icims=1` or a link to exactly one iCIMS job is platform
     `icims`, with that link as `application_url` and the iCIMS job id as `job_req_id`.
-    `jobvite.com` URLs are platform `jobvite`.
+    `jobvite.com` URLs are platform `jobvite`; `applytojob.com` URLs are `jazzhr`.
   - `build_resume.py` compiles + QA (FAIL = must fix, WARN = layout hints; a wrapped skill
     row is only noted, since one page is what matters); private rules in
     `profile/qa_rules.yaml`.
   - `past_resumes.py` add/list for `profile/past_resumes/index.csv`. `build_resume.py
     --cover` builds cover letters.
   - `fill.py` open/extract/apply/check/next/submit/code/outcome/runs; per-platform handlers
-    in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`). Plans are `jobs/<id>/plan_pageN.json`,
+    in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`, `jazzhr.py`). Plans are `jobs/<id>/plan_pageN.json`,
     one per step on multi-step forms (`next` presses a step's Next, never the final
     Submit). Never fills hidden fields; a `secret` answer types a creds.py secret into a
     password field only, never printed or saved. Submit refuses without `--approved` for a
@@ -83,7 +83,10 @@ Decisions that override the spec (private, gitignored):
   pages for stored values.
 - Phase 4, Jobvite part: `platforms/jobvite.py`. 2 review runs submitted and confirmed;
   the user cleared Jobvite to auto-submit without a third (`auto_ok` in
-  `tracker/platform_runs.json`). Committed and pushed. Next: JazzHR.
+  `tracker/platform_runs.json`). Committed and pushed.
+- Phase 4, JazzHR part: `platforms/jazzhr.py`. Review run 1 of 3 submitted and confirmed.
+  Next: commit and push after the user OKs it; UKG (NCEMC) and Oracle Cloud (Ralliant)
+  are the other forms still waiting on her.
 - Greenhouse notes: pages with smooth scrolling or shifting layout stall Playwright clicks,
   so dropdowns, checkboxes, and submit use the keyboard; cross-site form iframes need
   scroll-and-stitch screenshots. Company career sites with `?gh_jid=` links count as
@@ -121,5 +124,13 @@ Decisions that override the spec (private, gitignored):
   drawn icons, so the handler clicks the option's label. Date boxes are native (plans can
   say "today"; Chrome may show them day-first). There's no Back button: to change an
   earlier step, reload the page and refill. Confirmation reads "Application Sent!".
+- JazzHR notes: one page on `<company>.applytojob.com/apply/<code>/<slug>`; labels are
+  `.resumator-label` divs inside `.resumator-field-wrapper` (no `<label for>`); "Location"
+  is one label over Address/City/State/Postal boxes. The resume is a plain file input,
+  sometimes behind an "Attach resume" link. The paste-resume and `resumator-xml-value`
+  boxes are hidden and never filled. A reCAPTCHA checkbox is required: `submit` refuses
+  until the user has ticked it. Problems can come as browser alerts, which `submit`
+  captures as `errors`. A cookie banner sits over the bottom of the page. Confirmation
+  reads "Application received / Thanks for applying".
 - PDF QA uses PyMuPDF (pip) instead of Poppler: page count, `get_text()` for wrapping and
   ATS checks, `get_pixmap(dpi=90)` for `preview.png`.
