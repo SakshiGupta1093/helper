@@ -28,14 +28,15 @@ Decisions that override the spec (private, gitignored):
     company careers page with `?icims=1` or a link to exactly one iCIMS job is platform
     `icims`, with that link as `application_url` and the iCIMS job id as `job_req_id`.
     `jobvite.com` URLs are platform `jobvite`; `applytojob.com` URLs are `jazzhr`;
-    `recruiting.ultipro.com` URLs are `ukg` (the first path part is the company's tenant).
+    `recruiting.ultipro.com` URLs are `ukg` (the first path part is the company's tenant);
+    `*.oraclecloud.com/hcmUI/CandidateExperience/` URLs are `oracle`.
   - `build_resume.py` compiles + QA (FAIL = must fix, WARN = layout hints; a wrapped skill
     row is only noted, since one page is what matters); private rules in
     `profile/qa_rules.yaml`.
   - `past_resumes.py` add/list for `profile/past_resumes/index.csv`. `build_resume.py
     --cover` builds cover letters.
   - `fill.py` open/extract/apply/check/next/submit/code/outcome/runs; per-platform handlers
-    in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`, `jazzhr.py`, `ukg.py`). Plans are
+    in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`, `jazzhr.py`, `ukg.py`, `oracle.py`). Plans are
     `jobs/<id>/plan_pageN.json`,
     one per step on multi-step forms (`next` presses a step's Next, never the final
     Submit). Never fills hidden fields; a `secret` answer types a creds.py secret into a
@@ -89,8 +90,10 @@ Decisions that override the spec (private, gitignored):
 - Phase 4, JazzHR part: `platforms/jazzhr.py`. Review run 1 of 3 submitted and confirmed.
   Committed and pushed.
 - Phase 4, UKG part: `platforms/ukg.py`. Review run 1 of 3 (NCEMC) submitted and
-  confirmed. Next: commit and push after the user OKs it; Oracle Cloud (Ralliant) is the
-  last form still waiting on her.
+  confirmed. Committed and pushed.
+- Phase 4, Oracle part: `platforms/oracle.py` (Oracle Recruiting Cloud Candidate
+  Experience). Review run 1 of 3 (Ralliant) submitted and confirmed. Committed and pushed.
+  No hand-fill forms are waiting now.
 - Greenhouse notes: pages with smooth scrolling or shifting layout stall Playwright clicks,
   so dropdowns, checkboxes, and submit use the keyboard; cross-site form iframes need
   scroll-and-stitch screenshots. Company career sites with `?gh_jid=` links count as
@@ -153,5 +156,19 @@ Decisions that override the spec (private, gitignored):
   boxes; it defaults to tomorrow). Submit can stop on "save these changes to your
   presence? Yes/No"; the handler answers Yes and keeps waiting. Confirmation: "Thank you!
   Your application was submitted" (`.../ApplicationSubmitted`).
+- Oracle notes: `<pod>.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/<lang>/sites/<SITE>/job/<id>`.
+  "APPLY NOW" opens `/apply/email` (page 1: email only, no password; a code may be emailed,
+  though Ralliant asked none). That page has a visible box labelled "honeypot", a bot trap
+  the handler never extracts or fills. The form follows at `/apply/section/N`; Ralliant's
+  is one page whose only button is SUBMIT. Widgets: pills (`button[role=radio]` in a
+  `.input-row__control-container[data-qa=<question id>]`, key = data-qa), type-ahead
+  dropdowns (`input[role=combobox]`, options are gridcells in the `aria-controls` list;
+  the full list shows before the typed search returns, so the handler waits for a match;
+  `{"pick": false}` keeps typed text, as for Address Line 1), check boxes and radios
+  hidden behind labels, and file inputs for resume and cover letter. The phone box has
+  only an aria-label (key "Phone Number"). Typing the ZIP and picking its suggestion fills
+  city, state, and county. Notices ("Saved", "Saving job application info") are not
+  errors. After Submit the tab goes to `/my-profile`: "Thank you for your job
+  application", status "Application Received".
 - PDF QA uses PyMuPDF (pip) instead of Poppler: page count, `get_text()` for wrapping and
   ATS checks, `get_pixmap(dpi=90)` for `preview.png`.

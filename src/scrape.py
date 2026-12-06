@@ -42,6 +42,7 @@ PLATFORMS = [
     ("jobvite", r"jobvite\.com"),
     ("jazzhr", r"applytojob\.com"),
     ("ukg", r"recruiting\.ultipro\.com|\.ukg\.(com|net)/"),
+    ("oracle", r"\.oraclecloud\.com/hcmUI/CandidateExperience/"),
     ("lever", r"lever\.co"),
     ("ashby", r"ashbyhq\.com"),
     ("linkedin", r"linkedin\.com"),
@@ -133,6 +134,8 @@ def company_from_url(url: str, platform: str) -> str | None:
         return host.split(".")[0]
     elif platform == "ukg" and parts:
         return parts[0]
+    elif platform == "oracle":
+        return None  # the host is a pod code (e.g. "ibwujb"); the page names the company
     elif platform == "icims":
         return re.sub(r"^(careers|jobs|uscareers|external)-", "", host.split(".")[0])
     elif platform == "generic":
@@ -153,6 +156,7 @@ def job_id_from_url(url: str, platform: str) -> str | None:
         "icims": r"/jobs/(\d+)",
         "jobvite": r"/job/([A-Za-z0-9]+)",
         "jazzhr": r"/apply/([A-Za-z0-9]+)",
+        "oracle": r"/job/(\d+)",
         "lever": r"/([0-9a-f-]{36})",
         "ashby": r"/([0-9a-f-]{36})",
         "linkedin": r"/view/(?:[^/]*-)?(\d{6,})",
