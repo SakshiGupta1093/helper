@@ -397,6 +397,9 @@ def record_account(folder: Path, meta: dict, platform: str, page_no: int, url: s
         return None
     from urllib.parse import urlparse
     host = urlparse(url).netloc.lower()
+    if platform == "ukg":  # one host for every company: the tenant names the company's portal
+        tenant = urlparse(url).path.strip("/").split("/")[0]
+        host = f"{host}/{tenant}" if tenant else host
     path = ROOT / "profile" / f"{platform}_accounts.txt"
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     if any(f"| {host} |" in ln for ln in lines):

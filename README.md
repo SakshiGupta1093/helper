@@ -7,9 +7,9 @@ window, tracks the application in Notion, and handles email verification codes.
 Claude Code does the thinking (tailoring, deciding answers). The Python scripts here only
 do mechanical work, and none of them call an LLM API.
 
-> Status: `/tailor` and `/apply` work on Greenhouse (embedded or hosted forms) and iCIMS
-> (multi-step, with account creation) and Jobvite. JazzHR is in testing. Workday and
-> other sites arrive in later phases.
+> Status: `/tailor` and `/apply` work on Greenhouse (embedded or hosted forms), iCIMS
+> (multi-step, with account creation), and Jobvite. JazzHR and UKG (UltiPro) are in
+> testing. Workday and other sites arrive in later phases.
 
 ## Setup
 
@@ -126,7 +126,7 @@ own. It stops for CAPTCHAs, sign-ins, questions your files can't answer, and any
 unexpected. Emailed security codes are read from Gmail automatically.
 
 The first time a site needs a login, sign in once in the helper Chrome window; the
-`browser_profile/` folder keeps you signed in. Sites that need an account (iCIMS) get one
+`browser_profile/` folder keeps you signed in. Sites that need an account (iCIMS, UKG) get one
 made with your email and the saved `account_password`; the password is filled from
 Windows Credential Manager and never written to a file. The companies are listed in
 `profile/<platform>_accounts.txt`.

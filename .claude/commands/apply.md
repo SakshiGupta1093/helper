@@ -14,7 +14,7 @@ narrating each step. Stop only where a step says to. Scripts run as
 Run `fill.py runs`. If the posting's platform has fewer than 3 submitted runs, this is a
 **review run**: get an OK on the resume (step 3) and stop before submit (step 7).
 Otherwise it's an **auto run**: no resume OK, no pre-submit wait.
-If `fill.py` doesn't support the platform yet (Greenhouse, iCIMS, Jobvite, and JazzHR today; see `fill.py runs`),
+If `fill.py` doesn't support the platform yet (Greenhouse, iCIMS, Jobvite, JazzHR, and UKG today; see `fill.py runs`),
 do steps 1 to 3, then tell the user the form needs filling by hand. Record that with
 `--add-note`, and with `--need "Fill <company>'s form yourself: <form URL>. Answers and files: jobs/<job_id>/..."`.
 
@@ -41,9 +41,9 @@ Do `/tailor` steps 4 and 5: tailor the resume, then build it and fix every FAIL 
 ## 4. Open the form and extract fields
 Run `fill.py open <job_id>`, then `fill.py extract <job_id> --page 1`. Read the list. Full
 labels, help text, and options are in `jobs/<job_id>/fields_page1.json`.
-- **Greenhouse** and **JazzHR** are one page. **iCIMS** and **Jobvite** are several steps
-  (see "Multi-step forms" below).
-- **Accounts** (iCIMS; Workday later): create them with the `answers.yaml` email as login and
+- **Greenhouse** and **JazzHR** are one page. **iCIMS**, **Jobvite**, and **UKG** are several
+  steps (see "Multi-step forms" below).
+- **Accounts** (iCIMS, UKG; Workday later): create them with the `answers.yaml` email as login and
   the shared password as a `secret` answer (step 5). Never type, print, or save the password
   itself. `fill.py` notes each company in `profile/<platform>_accounts.txt`. An email code or
   link goes through `inbox.py`. SMS or authenticator 2FA: stop.
@@ -105,7 +105,7 @@ The format is in `fill.py`'s docstring. Use each field's `key`.
   - a written cover letter
   - skipped AI-directed questions
 
-## Multi-step forms (iCIMS, Jobvite)
+## Multi-step forms (iCIMS, Jobvite, UKG)
 Each step is a page N: `extract --page N`, write `plan_pageN.json`, `apply --page N`,
 `check --page N`, look at `screenshot_pageN.png`, then `fill.py next <job_id> --page N`.
 Repeat with N+1 until the step's button is the final Submit (`next` refuses to press it),
@@ -125,6 +125,11 @@ then go to step 7.
 - Second education/work entries: click the "Add More (...)" link first (it reveals `-2_`
   fields on the same page), re-extract, then plan both entries.
 - Multi-select lists take `"values": [...]`.
+- UKG: the resume upload opens a parse-review screen. Compare every parsed value (titles,
+  companies, months, degrees, majors, skills) with the resume and fix it there; remove
+  skills the parser invented with `{"key": "action:Remove <skill>", "click": true}`.
+  Then `next` ("Save and continue") shows the documents and questions. Set each uploaded
+  file's Document Type (the cover letter defaults to Resume).
 - A "review your application" form repeats the profile: compare every value with what was
   entered and correct mismatches there before signing.
 - The last step can be a nested form (the handler finds its frame). Required free-text

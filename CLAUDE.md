@@ -27,14 +27,16 @@ Decisions that override the spec (private, gitignored):
     closed postings (redirect to the job list or "no longer accepting"; exit code 1). A
     company careers page with `?icims=1` or a link to exactly one iCIMS job is platform
     `icims`, with that link as `application_url` and the iCIMS job id as `job_req_id`.
-    `jobvite.com` URLs are platform `jobvite`; `applytojob.com` URLs are `jazzhr`.
+    `jobvite.com` URLs are platform `jobvite`; `applytojob.com` URLs are `jazzhr`;
+    `recruiting.ultipro.com` URLs are `ukg` (the first path part is the company's tenant).
   - `build_resume.py` compiles + QA (FAIL = must fix, WARN = layout hints; a wrapped skill
     row is only noted, since one page is what matters); private rules in
     `profile/qa_rules.yaml`.
   - `past_resumes.py` add/list for `profile/past_resumes/index.csv`. `build_resume.py
     --cover` builds cover letters.
   - `fill.py` open/extract/apply/check/next/submit/code/outcome/runs; per-platform handlers
-    in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`, `jazzhr.py`). Plans are `jobs/<id>/plan_pageN.json`,
+    in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`, `jazzhr.py`, `ukg.py`). Plans are
+    `jobs/<id>/plan_pageN.json`,
     one per step on multi-step forms (`next` presses a step's Next, never the final
     Submit). Never fills hidden fields; a `secret` answer types a creds.py secret into a
     password field only, never printed or saved. Submit refuses without `--approved` for a
@@ -85,8 +87,10 @@ Decisions that override the spec (private, gitignored):
   the user cleared Jobvite to auto-submit without a third (`auto_ok` in
   `tracker/platform_runs.json`). Committed and pushed.
 - Phase 4, JazzHR part: `platforms/jazzhr.py`. Review run 1 of 3 submitted and confirmed.
-  Next: commit and push after the user OKs it; UKG (NCEMC) and Oracle Cloud (Ralliant)
-  are the other forms still waiting on her.
+  Committed and pushed.
+- Phase 4, UKG part: `platforms/ukg.py`. Review run 1 of 3 (NCEMC) submitted and
+  confirmed. Next: commit and push after the user OKs it; Oracle Cloud (Ralliant) is the
+  last form still waiting on her.
 - Greenhouse notes: pages with smooth scrolling or shifting layout stall Playwright clicks,
   so dropdowns, checkboxes, and submit use the keyboard; cross-site form iframes need
   scroll-and-stitch screenshots. Company career sites with `?gh_jid=` links count as
@@ -132,5 +136,22 @@ Decisions that override the spec (private, gitignored):
   until the user has ticked it. Problems can come as browser alerts, which `submit`
   captures as `errors`. A cookie banner sits over the bottom of the page. Confirmation
   reads "Application received / Thanks for applying".
+- UKG notes: `recruiting.ultipro.com/<TENANT>/JobBoard/...`; "Apply now" goes to UKG's
+  sign-in (`signin-us.ultipro.com`, page 1: email + password, Sign up), then "Almost
+  there" (page 2: name, phone, Create account), then `OpportunityApply`. Accounts are per
+  tenant, so `ukg_accounts.txt` lists host/tenant. Pages mix Knockout and web components
+  (`ukg-input`, `ukg-button`) with shadow roots; a `ukg-input` host carries the same name as
+  its inner input, so selectors are tag-qualified. Uploading the resume (label + file
+  chooser; the input is hidden) opens a parse-review screen (contact, work, education,
+  skills) that hides the questions until its "Save and continue" (a `next` step). Its
+  boxes repeat per entry without ids, so keys are `<panel>:<data-automation>` (e.g.
+  `Education 1:to-month-dropdown`). The parser makes mistakes (title "AI Intern, Amdocs"
+  with no company, Jan as every month, junk skills such as the surname): fix them there;
+  `action:Remove <skill>` drops a skill. Then the main page holds documents (each has a
+  Document Type dropdown, keyed `FileNameN DocumentType`, default Resume, so set the cover
+  letter's), Questions (radio groups), and a date picker (`ukg` picker, month/day/year
+  boxes; it defaults to tomorrow). Submit can stop on "save these changes to your
+  presence? Yes/No"; the handler answers Yes and keeps waiting. Confirmation: "Thank you!
+  Your application was submitted" (`.../ApplicationSubmitted`).
 - PDF QA uses PyMuPDF (pip) instead of Poppler: page count, `get_text()` for wrapping and
   ATS checks, `get_pixmap(dpi=90)` for `preview.png`.

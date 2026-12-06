@@ -41,6 +41,7 @@ PLATFORMS = [
     ("icims", r"icims\.com|[?&]icims=1\b"),
     ("jobvite", r"jobvite\.com"),
     ("jazzhr", r"applytojob\.com"),
+    ("ukg", r"recruiting\.ultipro\.com|\.ukg\.(com|net)/"),
     ("lever", r"lever\.co"),
     ("ashby", r"ashbyhq\.com"),
     ("linkedin", r"linkedin\.com"),
@@ -130,6 +131,8 @@ def company_from_url(url: str, platform: str) -> str | None:
         return parts[0]
     elif platform == "jazzhr":
         return host.split(".")[0]
+    elif platform == "ukg" and parts:
+        return parts[0]
     elif platform == "icims":
         return re.sub(r"^(careers|jobs|uscareers|external)-", "", host.split(".")[0])
     elif platform == "generic":
