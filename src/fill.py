@@ -337,7 +337,7 @@ def cmd_apply(job_id: str, page_no: int) -> int:
                         detail = "(secret entered)"
                     results.append({"key": field["key"], "ok": True, "detail": detail})
                 except Exception as exc:  # noqa: BLE001  (report every field, keep going)
-                    msg = f"{type(exc).__name__}: {exc}"[:300]
+                    msg = f"{type(exc).__name__}: {exc}"[:3000]  # printed shorter below; kept whole in apply_pageN.json
                     if secret:
                         msg = msg.replace(secret, "<secret>")
                     results.append({"key": field["key"], "ok": False, "detail": msg})
@@ -368,7 +368,7 @@ def cmd_apply(job_id: str, page_no: int) -> int:
     bad = [r for r in results if not r["ok"]]
     print(f"Filled {len(results) - len(bad)}/{len(results)} fields. Screenshot: jobs/{job_id}/screenshot_page{page_no}.png")
     for r in bad:
-        print(f"  FAILED [{r['key']}] {r['detail']}")
+        print(f"  FAILED [{r['key']}] {r['detail'][:800]}")
     for f in missing:
         print(f"  EMPTY REQUIRED [{f['key']}] {f['label'][:100]}")
     for e in errors:

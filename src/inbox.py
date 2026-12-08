@@ -33,6 +33,8 @@ from creds import get_secret  # noqa: E402
 CODE_PATTERNS = [
     re.compile(r"(?:code|passcode|pin)\b[^\n:]{0,80}:\s*([A-Za-z0-9]{4,10})\b", re.I),  # "...code ...: Ab12Cd34"
     re.compile(r"(?:code|passcode|pin) is\s*:?\s*([A-Za-z0-9]{4,10})\b", re.I),       # "your code is 123456"
+    # "Passcode for account verification is 123456" (SuccessFactors): words between the noun and "is"
+    re.compile(r"(?:code|passcode|pin)\b[^\n]{0,60}?\bis\s*:?\s*([A-Za-z0-9]{4,10})\b", re.I),
 ]
 LONE_TOKEN = re.compile(r"(?m)^\s*([A-Za-z0-9]{6,10})\s*$")
 URL = re.compile(r"https?://[^\s\"'<>)\]]+")
@@ -138,8 +140,10 @@ def search(kind: str, sender: str, since_minutes: int, wait: int, contains: str)
     deadline = time.time() + wait
     while True:
         imap = connect()
+        seen = 0
         try:
             for when, msg in recent_messages(imap, sender, since_minutes):
+                seen += 1
                 text = body_text(msg)
                 found = find_code(text) if kind == "code" else find_link(msg, text, contains)
                 if found:
@@ -150,6 +154,9 @@ def search(kind: str, sender: str, since_minutes: int, wait: int, contains: str)
             except Exception:  # noqa: BLE001
                 pass
         if time.time() >= deadline:
+            if seen:
+                return {"error": f"{seen} message(s) from '{sender}' in the last {since_minutes} min of INBOX, "
+                                 f"but no {kind} was recognized in them (the wording may be new; ask the user)"}
             return {"error": f"no {kind} from '{sender}' in the last {since_minutes} min of INBOX "
                              f"(it may be in Spam, or not sent yet)"}
         time.sleep(10)

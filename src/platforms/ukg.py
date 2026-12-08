@@ -106,6 +106,12 @@ EXTRACT_JS = r"""
       const s = `[data-automation="panel-list-item"][aria-label="${panel}"] ${tag}[data-automation="${da}"]`;
       if (root.querySelectorAll(s).length === 1) return [s, `${panel}:${da}`];
     }
+    // The parse-review screen repeats the contact boxes (AddressLine1, City, ...) with the
+    // same ids as the main page's hidden copies: key the one copy a person can see.
+    if (el.id && idCount[el.id] > 1) {
+      const s = `${tag}[id="${el.id}"]`, vis = all(s).filter(shown);
+      if (vis.length === 1 && vis[0] === el) return [`${s} >> visible=true`, el.id];
+    }
     // Attached documents' "Document Type" dropdowns: labelled by aria-labelledby, with a
     // hidden read-only copy of each; the visible one is the one a person can use.
     const lb = el.getAttribute('aria-labelledby');
@@ -171,6 +177,16 @@ EXTRACT_JS = r"""
     }
     const kind = el.tagName === 'TEXTAREA' ? 'textarea' : (['tel', 'date'].includes(type) ? type : 'text');
     out.push({ ...base, kind, value: el.value || '', max_length: el.maxLength > 0 ? el.maxLength : null, visible: shown(el) });
+  }
+  // <ukg-checkbox data-automation=...> (the registration page's consent box): the input
+  // inside has no name or id and the component draws the box a person clicks, so the
+  // host is the field.
+  for (const host of all('ukg-checkbox[data-automation]')) {
+    const da = host.getAttribute('data-automation');
+    const raw = T(host) || T(host.parentElement) || da;
+    out.push({ key: da, selector: `ukg-checkbox[data-automation="${da}"]`, kind: 'checkbox', picker: 'ukg',
+               label: raw.replace(star, '').trim(), required: host.hasAttribute('required') || star.test(raw),
+               help: '', error: '', section: panelOf(host), value: !!host.checked, visible: shown(host) });
   }
   // UKG date pickers: <ukg-input type=date> holding month / day / year boxes (no id or name).
   for (const host of all('ukg-input[type=date]')) {
@@ -263,18 +279,26 @@ def find_form(page, timeout_s: float = 15):
 
 
 def _tenant(url: str) -> str | None:
-    m = re.search(r"recruiting\.ultipro\.com/([A-Za-z0-9]+)/", url or "")
+    m = re.search(r"recruiting\d*\.ultipro\.com/([A-Za-z0-9]+)/", url or "")
+    return m.group(1).lower() if m else None
+
+
+def _opportunity(url: str) -> str | None:
+    m = re.search(r"opportunityId=([0-9a-f-]{36})", url or "", re.I)
     return m.group(1).lower() if m else None
 
 
 def owns_tab(url: str, meta: dict) -> bool:
     """The run's tab: the company's UKG pages, or UKG's sign-in pages (which carry the
-    company's tenant name inside their encoded state)."""
-    t = _tenant(meta.get("application_url") or meta.get("url") or "")
+    company's tenant name inside their encoded state). A page for another posting on the
+    same tenant (a different opportunityId) belongs to that posting's run."""
+    job_url = meta.get("application_url") or meta.get("url") or ""
+    t = _tenant(job_url)
     if not url or not t:
         return False
     if _tenant(url) == t:
-        return True
+        mine, theirs = _opportunity(job_url), _opportunity(url)
+        return not (mine and theirs and mine != theirs)
     return bool(re.search(r"signin[\w-]*\.ultipro\.com/", url, re.I))
 
 
@@ -351,10 +375,24 @@ def _visible_now(frame, field: dict) -> bool:
         return False
 
 
+def _set_ukg_checkbox(frame, field: dict, on: bool) -> str:
+    """Click a <ukg-checkbox> host (the box a person sees) until its state matches."""
+    host = frame.locator(field["selector"]).filter(visible=True).first
+    if bool(host.evaluate("e => !!e.checked")) != on:
+        host.scroll_into_view_if_needed()
+        host.click(timeout=6000)
+        frame.wait_for_timeout(300)
+    if bool(host.evaluate("e => !!e.checked")) != on:
+        raise FillError(f"checkbox didn't change to {on} after clicking it")
+    return "checked" if on else "unchecked"
+
+
 def _set_ukg_date(frame, field: dict, value: str) -> str:
     d = _parse_date(value)
     host = frame.locator(field["selector"]).first
-    for part, text in (("month", f"{d.month:02d}"), ("day", f"{d.day:02d}"), ("year", f"{d.year}")):
+    # Year first: typing May into a picker still on 2026 makes a past date, which the
+    # picker can refuse, leaving the old year (Starkey).
+    for part, text in (("year", f"{d.year}"), ("month", f"{d.month:02d}"), ("day", f"{d.day:02d}")):
         box = host.locator(f'[data-automation="ukg-date-input-text-{part}"]').first
         box.click()
         box.press("Control+A")
@@ -381,6 +419,8 @@ def apply_answer(frame, field: dict, answer: dict) -> str:
         return f"clicked {field['label']!r}"
     if kind == "date" and field.get("picker") == "ukg":
         return _set_ukg_date(frame, field, str(answer.get("value", "")))
+    if kind == "checkbox" and field.get("picker") == "ukg":
+        return _set_ukg_checkbox(frame, field, bool(answer.get("check", True)))
     if kind == "file":
         if not answer.get("file"):
             raise FillError("file field needs 'file' in the plan")

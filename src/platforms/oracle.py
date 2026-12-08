@@ -20,7 +20,7 @@ import time
 
 from platforms import FillError
 from platforms.greenhouse import best_match, pause  # noqa: F401  (fill.py calls handler.pause)
-from platforms.icims import CODE_INPUTS_JS, _captcha_visible, reveal_challenge
+from platforms.icims import _captcha_visible, reveal_challenge
 from platforms.jobvite import _choose_select, _parse_date, _set_box
 from platforms.ukg import ROOTS_JS
 
@@ -37,6 +37,16 @@ FINAL_LABEL = re.compile(r"^submit( (my |your )?application)?$", re.I)
 NOT_PRESSED = re.compile(r"google|linkedin|indeed|facebook|apple|cancel|back|previous|close|withdraw|delete|"
                          r"remove|sign out|log out|copy link|zoom", re.I)
 HONEYPOT = re.compile(r"honey-?pot", re.I)
+
+# The emailed code goes in one box per digit (ids pin-code-1..6, no maxlength), or one box.
+CODE_INPUTS_JS = r"""() => {
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const ins = [...document.querySelectorAll('input')].filter(vis);
+  const boxes = ins.filter(i => i.maxLength === 1 || /^pin-code-\d+$/.test(i.id) || /pin-code-input__input/.test(i.className));
+  if (boxes.length >= 4) return boxes.map(i => i.id ? `[id="${i.id}"]` : null);
+  const one = ins.find(i => /code|otp|passcode|verif/i.test(`${i.id} ${i.name} ${i.getAttribute('aria-label') || ''} ${i.placeholder}`));
+  return one ? [one.id ? `[id="${one.id}"]` : `[name="${one.name}"]`] : [];
+}"""
 
 EXTRACT_JS = r"""
 () => {
@@ -151,11 +161,12 @@ EXTRACT_JS = r"""
                value: btns.filter(b => b.getAttribute('aria-checked') === 'true').map(T).join(', '),
                visible: btns.some(shown) });
   }
-  // Buttons that add an entry or a link ("Add Another Link", "Add Education").
+  // Buttons that add an entry or a link ("Add Another Link", "Add Education"), and the
+  // attachment buttons that drop a file kept from an earlier application ("REMOVE RESUME").
   const seenActions = new Set();
   for (const b of all('button')) {
     const name = T(b) || b.getAttribute('aria-label') || '';
-    if (!/^add\b/i.test(name) || seenActions.has(name) || !shown(b)) continue;
+    if (!/^(add\b|remove (resume|cover letter)$)/i.test(name) || seenActions.has(name) || !shown(b)) continue;
     seenActions.add(name);
     out.push({ key: 'action:' + name, selector: `button:has-text("${name}")`, kind: 'action', label: name,
                required: false, help: '', error: '', section: '', value: '', visible: true });
@@ -176,11 +187,12 @@ SIGNATURE_JS = r"""() => {
 }"""
 ERRORS_JS = r"""() => {
 """ + ROOTS_JS + r"""
-  // (Oracle's notification area says "Saved" after uploads and "Saving job application
+  // (Oracle's notification area says "Saved" after uploads, "Your resume was changed." after
+  // a file replaces one kept from an earlier application, and "Saving job application
   // info" while submitting: progress, not errors, so it is left out.)
   return all('[class*="error"], [role=alert], .input-row__validation')
     .filter(e => shown(e) && !e.querySelector('input, select, textarea') && !/^(error|alert)$/i.test(T(e)) &&
-                 !/^(saved|uploaded|success\w*)\.?$/i.test(T(e))).map(T).filter(Boolean);
+                 !/^(saved|uploaded|success\w*|your (resume|cover letter) was changed)\.?$/i.test(T(e))).map(T).filter(Boolean);
 }"""
 BUTTONS_JS = r"""() => {
 """ + ROOTS_JS + r"""
@@ -403,6 +415,16 @@ def _choose_combo(frame, field: dict, answer: dict) -> str:
     return opts[idx]
 
 
+def _close_link_dialog(frame) -> None:
+    """Close a text dialog (e.g. "Terms and Conditions") left open by an earlier click on a
+    link inside a checkbox label, with its X button."""
+    for d in frame.locator("[role=dialog]").all():
+        close = d.locator("button.app-dialog__close")
+        if d.is_visible() and close.count() and close.first.is_visible():
+            close.first.click(timeout=4000)
+            frame.wait_for_timeout(400)
+
+
 def apply_answer(frame, field: dict, answer: dict) -> str:
     """Fill one field. Returns a short description of what was entered."""
     if HONEYPOT.search(f"{field.get('key', '')} {field.get('label', '')}"):
@@ -428,8 +450,17 @@ def apply_answer(frame, field: dict, answer: dict) -> str:
 
     loc = frame.locator(field["selector"]).first
     if kind == "checkbox":
-        _set_box(frame, loc, bool(answer.get("check", True)))
-        return "checked" if answer.get("check", True) else "unchecked"
+        on = bool(answer.get("check", True))
+        _close_link_dialog(frame)
+        # The terms box's label holds a "terms and conditions" link: a click on the label's
+        # middle opens that dialog instead of ticking. Click the drawn box itself.
+        drawn = loc.locator("xpath=ancestor::label[1]").locator(".apply-flow-input-checkbox__button")
+        if loc.is_checked() != on and drawn.count() and drawn.first.is_visible():
+            drawn.first.scroll_into_view_if_needed()
+            drawn.first.click(timeout=6000)
+            frame.wait_for_timeout(300)
+        _set_box(frame, loc, on)
+        return "checked" if on else "unchecked"
 
     if kind in ("checkbox_group", "radio_group"):
         wants = answer.get("values") or ([answer["value"]] if "value" in answer else [])

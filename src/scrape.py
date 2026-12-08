@@ -41,7 +41,7 @@ PLATFORMS = [
     ("icims", r"icims\.com|[?&]icims=1\b"),
     ("jobvite", r"jobvite\.com"),
     ("jazzhr", r"applytojob\.com"),
-    ("ukg", r"recruiting\.ultipro\.com|\.ukg\.(com|net)/"),
+    ("ukg", r"recruiting\d*\.ultipro\.com|\.ukg\.(com|net)/"),
     ("oracle", r"\.oraclecloud\.com/hcmUI/CandidateExperience/"),
     ("lever", r"lever\.co"),
     ("ashby", r"ashbyhq\.com"),
@@ -461,7 +461,8 @@ def scrape(url: str) -> dict:
                         return t.splitlines()[0].strip()
             return None
 
-        role = post.get("title") or first_text(TITLE_SELECTORS) or page.title()
+        # JSON-LD titles can carry HTML entities ("Analytics &amp; Cost Reporting").
+        role = html.unescape(post.get("title") or first_text(TITLE_SELECTORS) or page.title()).strip()
         org = post.get("hiringOrganization")
         page_text = "\n\n".join(t for t in texts if t)
         # Company: structured data, then an ATS link (most reliable), then the page title,

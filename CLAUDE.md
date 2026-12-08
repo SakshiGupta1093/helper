@@ -36,7 +36,7 @@ Decisions that override the spec (private, gitignored):
   - `past_resumes.py` add/list for `profile/past_resumes/index.csv`. `build_resume.py
     --cover` builds cover letters.
   - `fill.py` open/extract/apply/check/next/submit/code/outcome/runs; per-platform handlers
-    in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`, `jazzhr.py`, `ukg.py`, `oracle.py`). Plans are
+    in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`, `jazzhr.py`, `ukg.py`, `oracle.py`, `workday.py`). Plans are
     `jobs/<id>/plan_pageN.json`,
     one per step on multi-step forms (`next` presses a step's Next, never the final
     Submit). Never fills hidden fields; a `secret` answer types a creds.py secret into a
@@ -94,6 +94,11 @@ Decisions that override the spec (private, gitignored):
 - Phase 4, Oracle part: `platforms/oracle.py` (Oracle Recruiting Cloud Candidate
   Experience). Review run 1 of 3 (Ralliant) submitted and confirmed. Committed and pushed.
   No hand-fill forms are waiting now.
+- Phase 2b (Workday): `platforms/workday.py`. Built on Capital One (account,
+  My Information, My Experience, Application Questions 1 of 2), which then proved
+  ineligible (its form counts F-1 CPT/OPT as sponsorship), so nothing was submitted.
+  Review runs 1-3 (T-Mobile, First Financial Bank, RaceTrac) submitted and confirmed, so
+  Workday runs now auto-submit. Committed and pushed.
 - Greenhouse notes: pages with smooth scrolling or shifting layout stall Playwright clicks,
   so dropdowns, checkboxes, and submit use the keyboard; cross-site form iframes need
   scroll-and-stitch screenshots. Company career sites with `?gh_jid=` links count as
@@ -155,10 +160,18 @@ Decisions that override the spec (private, gitignored):
   letter's), Questions (radio groups), and a date picker (`ukg` picker, month/day/year
   boxes; it defaults to tomorrow). Submit can stop on "save these changes to your
   presence? Yes/No"; the handler answers Yes and keeps waiting. Confirmation: "Thank you!
-  Your application was submitted" (`.../ApplicationSubmitted`).
+  Your application was submitted" (`.../ApplicationSubmitted`). A new account's first
+  OpportunityApply page can look signed in while uploads silently do nothing (MarshBerry):
+  reload, sign in, then upload. The sign-up page is the login URL with `/u/signup?`. A
+  tenant keeps the profile from an earlier application (contact, work, education, skills);
+  the next resume upload re-parses over it. With several postings from one tenant open,
+  a tab only counts as this run's when its `opportunityId` matches (or it has none).
 - Oracle notes: `<pod>.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/<lang>/sites/<SITE>/job/<id>`.
-  "APPLY NOW" opens `/apply/email` (page 1: email only, no password; a code may be emailed,
-  though Ralliant asked none). That page has a visible box labelled "honeypot", a bot trap
+  "APPLY NOW" opens `/apply/email` (page 1: email only, no password). A returning email
+  gets a 6-digit code in six boxes (`pin-code-1..6`; `inbox.py code --sender oraclecloud`),
+  then the form keeps the earlier application's profile and files: `action:REMOVE RESUME` /
+  `action:REMOVE COVER LETTER` drop the old files before the new uploads ("Your resume was
+  changed." is a notice). That page has a visible box labelled "honeypot", a bot trap
   the handler never extracts or fills. The form follows at `/apply/section/N`; Ralliant's
   is one page whose only button is SUBMIT. Widgets: pills (`button[role=radio]` in a
   `.input-row__control-container[data-qa=<question id>]`, key = data-qa), type-ahead
@@ -170,5 +183,53 @@ Decisions that override the spec (private, gitignored):
   city, state, and county. Notices ("Saved", "Saving job application info") are not
   errors. After Submit the tab goes to `/my-profile`: "Thank you for your job
   application", status "Application Received".
+- Workday notes: `<tenant>.wdN.myworkdayjobs.com/<lang>/<site>/job/<loc>/<slug>_<req>`.
+  Apply -> "Apply Manually" (never Autofill / Use My Last Application / LinkedIn). Steps
+  show in a progress bar; `next` presses Create Account / Sign In / Save and Continue, and
+  the Review step's Submit is `submit`. Account step: Create Account emails an activation
+  link (from the company's own address, e.g. `inbox.py link --sender capitalone`); after
+  opening it the flow shows Create Account again, so plan `action:Sign In instead` +
+  email + secret password. The account page's "beecatcher" box ("for robots only") is a
+  bot trap, never filled. Input ids change per load, so keys are `formField-<name>` names,
+  `<Entry N>:<name>` inside repeating entries ("Work Experience 2:startDate"). Widgets:
+  list buttons (options in a popup at the end of the body), search lists with chips
+  (`selectedItem`; Enter picks a search's only hit by itself; only an exact hit is taken,
+  so plans use the catalog's wording, e.g. "Java (Programming Language)", "Microsoft
+  Power BI", and a miss lists the hits; a list left open shows the previous search's hits
+  until Enter; Ctrl+A doesn't select a search box's text, so it is cleared with fill("");
+  a chip's DELETE_charm removes it), dates whose real inputs are 0x0 under "MM"/"YYYY" displays (click the display,
+  then type; education dates are year-only), Add / Add Another (<section>) and trash
+  Delete buttons per entry. A sticky footer covers the bottom of the window, so controls
+  are scrolled to the middle before clicks. Uploading the resume on My Experience does
+  not prefill anything (Capital One). Read each form's own notes (Capital One: "add only
+  your most recent college", not both degrees). Later steps: Voluntary Disclosures
+  (gender/race/veteran lists + terms checkbox), Self Identify (disability form: name, date,
+  checkbox group), Review (read-only), then Submit; confirmation is a Candidate Home popup
+  "Application Submitted". Sessions can time out on Save and Continue (tab returns to the
+  sign-in page): sign in again; finished steps are kept, only the current one is refilled.
+  An existing account (T-Mobile) signs in with the shared password.
+- Sites with no handler yet (filled with the local helpers in `tracker/resume_state/helpers/`:
+  `form_dump.py`, `form_fill.py` JSON steps, `form_submit.py`):
+  - SAP SuccessFactors (`career8.successfactors.com/portalcareer`, e.g. Grainger): account =
+    email, password, name, country, privacy Accept, then an emailed passcode ("Passcode for
+    account verification is N"). One page of sections (Expand all sections). Ids are juic
+    numbers that shift after re-renders (resume upload, Add, picks): re-dump before filling.
+    Dropdowns: `[id="N:_selectButton"]` then a visible `li.sf-list-item` with the exact text
+    (lists can open slowly; retry). Text `N:_txtFld`, textareas `N:_txtArea`, radios: click
+    `N:_radiolabel`. Resume: the (+) `N:_attachIcon` reveals a file input; the upload parses
+    jobs and schools into entries (check them; "Delete Row" removes extras). The profile
+    carries over to the next posting on the same tenant. Confirmation: "Your application has
+    been sent. Thank you!".
+  - SmartRecruiters (oneclick-ui, spl-* web components with open shadow roots): "I'm
+    interested" -> page 1 -> Next -> `/screening` -> Submit -> `/success`. Options are
+    `spl-dropdown-item > spl-truncate[title]`; State takes 2-letter codes; dates type as
+    YYYY-MM-DD; Title/Company/Institution clear unless a suggestion is picked; the message box
+    rejects ";". Expired postings show no apply button.
+  - Ashby: question ids are stable, radio ids carry a per-load prefix (select by id suffix).
+  - Tesla (`tesla.com/careers/search/job/apply/<req>`): 4 steps, no sign-in, no saved draft;
+    the start-date box is read-only (pick it in the calendar); step 4's EEO checkbox enables
+    only after its text box is scrolled to the end; an hCaptcha guards Submit. Submit from
+    helper's Chrome returned "An error has occurred" twice, so Tesla forms go to the user.
+- `inbox.py` tells "no mail from the sender" apart from "mail found, no code recognized".
 - PDF QA uses PyMuPDF (pip) instead of Poppler: page count, `get_text()` for wrapping and
   ATS checks, `get_pixmap(dpi=90)` for `preview.png`.
