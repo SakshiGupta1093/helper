@@ -84,7 +84,11 @@ def body_text(msg) -> str:
     text = "\n".join(htmls)
     text = re.sub(r"(?is)<(script|style).*?</\1>", " ", text)
     text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</h\d>", "\n", text)
-    return html.unescape(re.sub(r"<[^>]+>", " ", text))
+    text = html.unescape(re.sub(r"<[^>]+>", " ", text))
+    # Table layouts leave long runs of spaces and blank lines that can push the code past the
+    # search window after the word "code" (ADP: ~570 characters), so squeeze them.
+    text = re.sub(r"[ \t\r\f\v\xa0​-‍  ﻿]+", " ", text)
+    return re.sub(r"\n(?: ?\n)+", "\n", text)
 
 
 def recent_messages(imap, sender: str, since_minutes: int):
