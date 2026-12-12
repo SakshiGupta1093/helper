@@ -87,7 +87,7 @@ def body_text(msg) -> str:
     text = html.unescape(re.sub(r"<[^>]+>", " ", text))
     # Table layouts leave long runs of spaces and blank lines that can push the code past the
     # search window after the word "code" (ADP: ~570 characters), so squeeze them.
-    text = re.sub(r"[ \t\r\f\v\xa0​-‍  ﻿]+", " ", text)
+    text = re.sub(r"[ \t\r\f\v\xa0\u2007\u200b-\u200d\u202f\ufeff]+", " ", text)
     return re.sub(r"\n(?: ?\n)+", "\n", text)
 
 
