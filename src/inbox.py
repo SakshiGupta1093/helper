@@ -31,10 +31,11 @@ sys.path.insert(0, str(ROOT / "src"))
 from creds import get_secret  # noqa: E402
 
 CODE_PATTERNS = [
-    re.compile(r"(?:code|passcode|pin)\b[^\n:]{0,80}:\s*([A-Za-z0-9]{4,10})\b", re.I),  # "...code ...: Ab12Cd34"
-    re.compile(r"(?:code|passcode|pin) is\s*:?\s*([A-Za-z0-9]{4,10})\b", re.I),       # "your code is 123456"
+    # Codes may carry a hyphenated prefix ("V0431-123456", IBMid); the page then shows the prefix.
+    re.compile(r"(?:code|passcode|pin)\b[^\n:]{0,80}:\s*([A-Za-z0-9]{4,10}(?:-[A-Za-z0-9]{4,10})?)\b", re.I),  # "...code ...: Ab12Cd34"
+    re.compile(r"(?:code|passcode|pin) is\s*:?\s*([A-Za-z0-9]{4,10}(?:-[A-Za-z0-9]{4,10})?)\b", re.I),       # "your code is 123456"
     # "Passcode for account verification is 123456" (SuccessFactors): words between the noun and "is"
-    re.compile(r"(?:code|passcode|pin)\b[^\n]{0,60}?\bis\s*:?\s*([A-Za-z0-9]{4,10})\b", re.I),
+    re.compile(r"(?:code|passcode|pin)\b[^\n]{0,60}?\bis\s*:?\s*([A-Za-z0-9]{4,10}(?:-[A-Za-z0-9]{4,10})?)\b", re.I),
 ]
 LONE_TOKEN = re.compile(r"(?m)^\s*([A-Za-z0-9]{6,10})\s*$")
 URL = re.compile(r"https?://[^\s\"'<>)\]]+")

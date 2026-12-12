@@ -96,7 +96,9 @@ EXTRACT_JS = r"""
     }
     if (type === 'file') {
       // The input can sit behind an "Attach resume" link that a person clicks first.
-      const attach = w && w.querySelector('#resumator-choose-upload, a[id*="choose-upload"]');
+      // Older pages wrap it in .resumator-field-wrapper; newer ones in a .form-group (#resumator-resume).
+      const box = el.closest('.resumator-field-wrapper, #resumator-resume, .form-group') || w;
+      const attach = box && box.querySelector('#resumator-choose-upload, a[id*="choose-upload"]');
       out.push({ ...base, kind: 'file', accept: el.accept || '', value: el.files && el.files[0] ? el.files[0].name : '',
                  visible: shown(el) || shown(attach) });
       continue;

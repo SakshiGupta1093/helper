@@ -29,6 +29,7 @@ SECRETS = {
     "notion_token": "Notion internal integration secret (starts with ntn_)",
     "gmail_app_password": "Gmail app password (16 characters)",
     "account_password": "Shared password for job-site accounts",
+    "account_password_short": "Second job-site password for sites that cap length (e.g. 18 characters)",
 }
 
 # Folders that hold personal data and must never be committed (the repo is public).

@@ -26,6 +26,7 @@ import time
 from platforms import FillError
 # Generic helpers shared with the Greenhouse handler (kept there so that working handler is unchanged).
 from platforms.greenhouse import best_match, pause  # noqa: F401  (fill.py calls handler.pause)
+from platforms.greenhouse import norm as _norm
 from platforms.greenhouse import _check as check_box
 
 NAME = "icims"
@@ -341,15 +342,28 @@ def _choose_dropdown(frame, field: dict, want: str) -> str:
     pause(0.2, 0.5)
     search = ctnr.locator("input.dropdown-search")
     texts: list[str] = []
+    typed = ""
     if search.count() and search.first.is_visible():
         search.first.fill("")
-        search.first.press_sequentially(want[:25], delay=random.randint(40, 90))
+        typed = want[:25]
+        search.first.press_sequentially(typed, delay=random.randint(40, 90))
     deadline = time.time() + 10
     idx = None
     while time.time() < deadline:
         frame.wait_for_timeout(300)
         texts = frame.evaluate(DROPDOWN_OPTIONS_JS, key)
+        # The search is answered by the server: until then the list still shows the
+        # unfiltered (or a partial search's) options, and a loose match there picks a
+        # wrong entry ("Applied Mathematics with Computer Science" for "Computer
+        # Science"). Match only once every option contains the typed text.
+        if typed and not all(_norm(typed) in _norm(t) for t in texts):
+            continue
         idx = best_match(texts, want) if texts else None
+        # A searched list holds every entry that merely contains the text, so a lone
+        # "contains" hit is not proof ("None" -> "Accademia ... di Frosinone"): accept
+        # only an exact or starts-with match there.
+        if typed and idx is not None and not _norm(texts[idx]).startswith(_norm(want)):
+            idx = None
         if idx is not None:
             break
     if idx is None:

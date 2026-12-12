@@ -182,7 +182,13 @@ Decisions that override the spec (private, gitignored):
   only an aria-label (key "Phone Number"). Typing the ZIP and picking its suggestion fills
   city, state, and county. Notices ("Saved", "Saving job application info") are not
   errors. After Submit the tab goes to `/my-profile`: "Thank you for your job
-  application", status "Application Received".
+  application", status "Application Received". Some forms run over several sections
+  (Ascension: 4) where a step can hold only pills or only "ADD EDUCATION" / "ADD
+  EXPERIENCE" buttons (each entry opens inline; its own ADD button saves it), and a step
+  can open with "Thank you for your interest", which is not a confirmation while a step is
+  showing. A new email's Submit can ask for an emailed code (sender is the company, e.g.
+  `inbox.py code --sender ascension`; then `fill.py code`). The site id in the URL can
+  change on the way in (CX_1 -> CX_1004); keep `meta.json`'s URL on the tab's site.
 - Workday notes: `<tenant>.wdN.myworkdayjobs.com/<lang>/<site>/job/<loc>/<slug>_<req>`.
   Apply -> "Apply Manually" (never Autofill / Use My Last Application / LinkedIn). Steps
   show in a progress bar; `next` presses Create Account / Sign In / Save and Continue, and

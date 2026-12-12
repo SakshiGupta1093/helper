@@ -28,7 +28,7 @@ NAME = "oracle"
 ORACLE_URL = re.compile(r"\.oraclecloud\.com/hcmUI/CandidateExperience/", re.I)
 CONFIRM = re.compile(r"thank you for (applying|your (job )?application|your interest|submitting)|thanks for applying"
                      r"|you're all set|application received"
-                     r"|(application|resume) (has been |was )?(successfully )?(submitted|received|sent|complete)"
+                     r"|(application|resume) (has been |was )?(successfully )?(submitted|received|sent|complete)\b"
                      r"|you have (successfully )?applied|successfully (applied|submitted)", re.I)
 CODE_TEXT = re.compile(r"(verification|security|one[- ]time|confirmation) (code|passcode|pin)|enter the code"
                        r"|code (was |has been )?sent|we sent|verify your (email|identity)|confirm your identity", re.I)
@@ -176,8 +176,12 @@ EXTRACT_JS = r"""
 """
 FORM_SHOWN_JS = r"""() => {
 """ + ROOTS_JS + r"""
+  // A step can hold only pills (Ascension's questions), which are buttons, not inputs.
   return all('input, select, textarea').some(el => !['hidden', 'submit', 'button'].includes((el.type || '').toLowerCase())
-                                                  && !/honey-?pot/i.test(el.id + ' ' + el.name) && shown(el));
+                                                  && !/honey-?pot/i.test(el.id + ' ' + el.name) && shown(el))
+         || all('button[role=radio]').some(shown)
+         // or only "ADD EDUCATION" / "ADD EXPERIENCE" buttons until an entry is opened
+         || all('button').some(b => shown(b) && /^\s*add\s+\w/i.test(b.textContent || ''));
 }"""
 SIGNATURE_JS = r"""() => {
 """ + ROOTS_JS + r"""
@@ -192,7 +196,10 @@ ERRORS_JS = r"""() => {
   // info" while submitting: progress, not errors, so it is left out.)
   return all('[class*="error"], [role=alert], .input-row__validation')
     .filter(e => shown(e) && !e.querySelector('input, select, textarea') && !/^(error|alert)$/i.test(T(e)) &&
-                 !/^(saved|uploaded|success\w*|your (resume|cover letter) was changed)\.?$/i.test(T(e))).map(T).filter(Boolean);
+                 !/^(saved|uploaded|success\w*|your (resume|cover letter) was changed)\.?$/i.test(T(e)) &&
+                 // submit progress: "Creating candidate info", "Saving job application info", "You're all set, <name>!"
+                 !/^((creating candidate info|saving job application info)\s*)+$|^you're all set\b/i.test(T(e)))
+    .map(T).filter(Boolean);
 }"""
 BUTTONS_JS = r"""() => {
 """ + ROOTS_JS + r"""
@@ -547,6 +554,10 @@ def _confirm_texts(page) -> set[str]:
 
 
 def _confirmation(page, baseline=frozenset()) -> dict | None:
+    # A step can open with "Thank you for your interest ..." above its questions (Ascension),
+    # so text on a page that still shows an application step is not a confirmation.
+    if "/apply/" in page.url and _form_shown(page.main_frame):
+        return None
     for m in CONFIRM.finditer(_body_text(page.main_frame)):
         if m.group(0).lower() not in baseline:
             return {"status": "confirmed", "detail": m.group(0)}

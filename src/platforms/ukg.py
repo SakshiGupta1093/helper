@@ -30,7 +30,8 @@ NAME = "ukg"
 UKG_URL = re.compile(r"\.ultipro\.com/|\.ukg\.(com|net)/", re.I)
 CONFIRM = re.compile(r"thank you for (applying|your application|your interest|submitting)|thanks for applying"
                      r"|(application|resume) (has been |was )?(successfully )?(submitted|received|sent|complete)"
-                     r"|you have (successfully )?applied|successfully (applied|submitted)", re.I)
+                     # not "the position for which you have applied" (a TowneBank question)
+                     r"|(?<!which )you have (successfully )?applied|successfully (applied|submitted)", re.I)
 CODE_TEXT = re.compile(r"(verification|security|one[- ]time) (code|passcode)|enter the code|code (was |has been )?sent"
                        r"|verify your (email|identity)", re.I)
 NEXT_LABEL = re.compile(r"^(next|continue|save (and|&) continue|sign ?up|sign ?in|log ?in|create account|accept|"
