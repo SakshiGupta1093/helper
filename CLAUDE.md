@@ -193,8 +193,11 @@ Decisions that override the spec (private, gitignored):
   Apply -> "Apply Manually" (never Autofill / Use My Last Application / LinkedIn). Steps
   show in a progress bar; `next` presses Create Account / Sign In / Save and Continue, and
   the Review step's Submit is `submit`. Account step: Create Account emails an activation
-  link (from the company's own address, e.g. `inbox.py link --sender capitalone`); after
-  opening it the flow shows Create Account again, so plan `action:Sign In instead` +
+  link, sometimes from the company's own address (`inbox.py link --sender capitalone`),
+  sometimes from a Workday sender without the company name (Samsung, TransUnion:
+  `--sender workday`; check the link's host). Sign-in before that shows "Verify your
+  account" with a "Resend Account Verification" link. After opening the link the flow
+  shows Create Account again, so plan `action:Sign In instead` +
   email + secret password. The account page's "beecatcher" box ("for robots only") is a
   bot trap, never filled. Input ids change per load, so keys are `formField-<name>` names,
   `<Entry N>:<name>` inside repeating entries ("Work Experience 2:startDate"). Widgets:
