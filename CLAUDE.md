@@ -228,7 +228,14 @@ Decisions that override the spec (private, gitignored):
     `N:_radiolabel`. Resume: the (+) `N:_attachIcon` reveals a file input; the upload parses
     jobs and schools into entries (check them; "Delete Row" removes extras). The profile
     carries over to the next posting on the same tenant. Confirmation: "Your application has
-    been sent. Thank you!".
+    been sent. Thank you!". Some tenants cap passwords at 18 characters (use
+    `account_password_short`) and word the sign-up code as a "one-time password" (inbox.py
+    reads it). Tenants on one host (`career5.successfactors.eu`) share Chrome's saved login,
+    so an autofilled sign-in does not mean this tenant has an account. One tenant (Allianz)
+    rejected the LaTeX PDFs as "active contents": an upload copy whose catalog keeps only
+    /Type and /Pages, with the link annotations removed, went through. Dates are ui5
+    date widgets (MM/DD/YYYY typed into the inner input). Never press Apply on a review run;
+    "Save" keeps a draft.
   - SmartRecruiters (oneclick-ui, spl-* web components with open shadow roots): "I'm
     interested" -> page 1 -> Next -> `/screening` -> Submit -> `/success`. Options are
     `spl-dropdown-item > spl-truncate[title]`; State takes 2-letter codes; dates type as

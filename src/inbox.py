@@ -30,12 +30,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 from creds import get_secret  # noqa: E402
 
+# Nouns that introduce a code; "one-time password" is SuccessFactors' wording on some tenants (Bombardier).
 CODE_PATTERNS = [
     # Codes may carry a hyphenated prefix ("V0431-123456", IBMid); the page then shows the prefix.
-    re.compile(r"(?:code|passcode|pin)\b[^\n:]{0,80}:\s*([A-Za-z0-9]{4,10}(?:-[A-Za-z0-9]{4,10})?)\b", re.I),  # "...code ...: Ab12Cd34"
-    re.compile(r"(?:code|passcode|pin) is\s*:?\s*([A-Za-z0-9]{4,10}(?:-[A-Za-z0-9]{4,10})?)\b", re.I),       # "your code is 123456"
+    re.compile(r"(?:code|passcode|pin|one[- ]time password|otp)\b[^\n:]{0,80}:\s*([A-Za-z0-9]{4,10}(?:-[A-Za-z0-9]{4,10})?)\b", re.I),  # "...code ...: Ab12Cd34"
+    re.compile(r"(?:code|passcode|pin|one[- ]time password|otp) is\s*:?\s*([A-Za-z0-9]{4,10}(?:-[A-Za-z0-9]{4,10})?)\b", re.I),       # "your code is 123456"
     # "Passcode for account verification is 123456" (SuccessFactors): words between the noun and "is"
-    re.compile(r"(?:code|passcode|pin)\b[^\n]{0,60}?\bis\s*:?\s*([A-Za-z0-9]{4,10}(?:-[A-Za-z0-9]{4,10})?)\b", re.I),
+    re.compile(r"(?:code|passcode|pin|one[- ]time password|otp)\b[^\n]{0,60}?\bis\s*:?\s*([A-Za-z0-9]{4,10}(?:-[A-Za-z0-9]{4,10})?)\b", re.I),
 ]
 LONE_TOKEN = re.compile(r"(?m)^\s*([A-Za-z0-9]{6,10})\s*$")
 URL = re.compile(r"https?://[^\s\"'<>)\]]+")
@@ -119,7 +120,7 @@ def find_code(text: str) -> str | None:
         for m in pat.finditer(text):
             if looks_like_code(m.group(1)):
                 return m.group(1)
-    for m in re.finditer(r"code", text, re.I):
+    for m in re.finditer(r"code|one[- ]time password", text, re.I):
         for tok in LONE_TOKEN.findall(text[m.start():m.start() + 400]):
             if looks_like_code(tok):
                 return tok
