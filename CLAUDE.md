@@ -122,7 +122,11 @@ Decisions that override the spec (private, gitignored):
   portals email a verification link before the profile ("Start Your Application" behind a
   `tracking.icims.com/f/` redirect). "Add More (Education)" etc. reveal a hidden
   `-2_` entry on the same page (no reload). Some portals rename the uploaded resume
-  (`Resume<timestamp>.pdf`). An expired hCaptcha can leave Submit spinning with no
+  (`Resume<timestamp>.pdf`). On a second application to the same portal the profile
+  carries over with its files: the resume and attachment inputs are hidden until the
+  visible "Replace Resume" / "Delete File" link is clicked (then re-extract and upload);
+  replace an earlier posting's cover letter this way. The review form can leave
+  employment month/day/state/country selects blank: fill them. An expired hCaptcha can leave Submit spinning with no
   puzzle: reload the page and refill (files first, then Add More, then the rest). Logins
   can time out (redirect to the jobs list) and a passkey prompt is dismissed with "Remind
   me later".

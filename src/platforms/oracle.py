@@ -186,7 +186,10 @@ FORM_SHOWN_JS = r"""() => {
 SIGNATURE_JS = r"""() => {
 """ + ROOTS_JS + r"""
   const ids = all('input, select, textarea').filter(shown).map(e => e.id || e.name).filter(Boolean);
-  const heads = all('h1, h2, h3').filter(shown).map(T);
+  // Submit progress ("You're all set, <name>!") shows as a heading above the still-visible
+  // form before the redirect to my-profile; it is not a new step.
+  const heads = all('h1, h2, h3').filter(shown).map(T)
+    .filter(h => !/^you[’']re all set\b|^(creating|saving) (candidate|job application) info/i.test(h));
   return location.pathname + ' # ' + ids.join('|') + ' # ' + heads.join('|');
 }"""
 ERRORS_JS = r"""() => {
@@ -197,8 +200,9 @@ ERRORS_JS = r"""() => {
   return all('[class*="error"], [role=alert], .input-row__validation')
     .filter(e => shown(e) && !e.querySelector('input, select, textarea') && !/^(error|alert)$/i.test(T(e)) &&
                  !/^(saved|uploaded|success\w*|your (resume|cover letter) was changed)\.?$/i.test(T(e)) &&
-                 // submit progress: "Creating candidate info", "Saving job application info", "You're all set, <name>!"
-                 !/^((creating candidate info|saving job application info)\s*)+$|^you're all set\b/i.test(T(e)))
+                 // submit progress: "Creating/Saving candidate info", "Saving job application info",
+                 // "You're all set, <name>!"
+                 !/^(((creating|saving) candidate info|saving job application info)\s*)+$|^you're all set\b/i.test(T(e)))
     .map(T).filter(Boolean);
 }"""
 BUTTONS_JS = r"""() => {
@@ -622,6 +626,13 @@ def submit(page, frame) -> dict:
     before, baseline = _signature(frame), _confirm_texts(page)
     _press(btn)
     result = wait_step(page, before, baseline, timeout_s=60)
+    # "You're all set, <name>!" can show above the old form before the redirect to
+    # my-profile, which looks like a new step: keep waiting for the confirmation.
+    for _ in range(2):
+        heads = (result.get("detail") or {}).get("headings", []) if isinstance(result.get("detail"), dict) else []
+        if result["status"] != "moved" or not any(re.match(r"you[’']re all set\b", h, re.I) for h in heads):
+            break
+        result = wait_step(page, _signature(page.main_frame), baseline, timeout_s=60)
     if result["status"] == "moved":
         return {"status": "unknown", "detail": f"a new step opened instead of a confirmation: {result['detail']}"}
     return result
