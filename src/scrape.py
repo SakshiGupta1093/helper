@@ -44,7 +44,9 @@ PLATFORMS = [
     ("ukg", r"recruiting\d*\.ultipro\.com|\.ukg\.(com|net)/"),
     ("oracle", r"\.oraclecloud\.com/hcmUI/CandidateExperience/"),
     ("lever", r"lever\.co"),
-    ("ashby", r"ashbyhq\.com"),
+    # ashby_jid marks a company careers page that embeds an Ashby form (an iframe from
+    # jobs.ashbyhq.com).
+    ("ashby", r"ashbyhq\.com|[?&]ashby_jid="),
     ("linkedin", r"linkedin\.com"),
 ]
 
@@ -64,7 +66,7 @@ LOCATION_SELECTORS = ['[data-automation-id="locations"]', ".job__location", ".lo
 BLOCK_SIGNS = ("access denied", "verify you are human", "unusual traffic", "captcha", "are you a robot")
 CLOSED_SIGNS = ("no longer accepting applications", "no longer available", "position has been filled",
                 "job you are looking for", "job has expired", "posting has closed", "job is closed",
-                "page you are looking for doesn't exist")
+                "page you are looking for doesn't exist", "job you requested was not found")
 CLOSED_WARNING = "posting looks closed"
 # Words that mark real job-description text vs. an application form.
 JD_WORDS = ("responsibilit", "qualification", "requirement", "you will", "you'll", "about the role",
@@ -128,8 +130,12 @@ def company_from_url(url: str, platform: str) -> str | None:
             return parts[0]
     elif platform == "workday":
         return host.split(".")[0]
-    elif platform in ("lever", "ashby", "jobvite") and parts:
+    elif platform in ("lever", "jobvite") and parts:
         return parts[0]
+    elif platform == "ashby":
+        if "ashbyhq.com" in host:
+            return parts[0] if parts else None
+        return company_from_url(url, "generic")  # a careers page with ?ashby_jid=
     elif platform == "jazzhr":
         return host.split(".")[0]
     elif platform == "ukg" and parts:
@@ -147,7 +153,7 @@ def company_from_url(url: str, platform: str) -> str | None:
 def job_id_from_url(url: str, platform: str) -> str | None:
     u = urlparse(url)
     q = parse_qs(u.query)
-    for key in ("gh_jid", "token", "jobId", "job_id", "jid"):
+    for key in ("gh_jid", "ashby_jid", "token", "jobId", "job_id", "jid"):
         if key in q:
             return q[key][0]
     patterns = {

@@ -29,20 +29,23 @@ Decisions that override the spec (private, gitignored):
     `icims`, with that link as `application_url` and the iCIMS job id as `job_req_id`.
     `jobvite.com` URLs are platform `jobvite`; `applytojob.com` URLs are `jazzhr`;
     `recruiting.ultipro.com` URLs are `ukg` (the first path part is the company's tenant);
-    `*.oraclecloud.com/hcmUI/CandidateExperience/` URLs are `oracle`.
+    `*.oraclecloud.com/hcmUI/CandidateExperience/` URLs are `oracle`; `jobs.ashbyhq.com`
+    URLs and careers pages with `?ashby_jid=` are `ashby`.
   - `build_resume.py` compiles + QA (FAIL = must fix, WARN = layout hints; a wrapped skill
     row is only noted, since one page is what matters); private rules in
     `profile/qa_rules.yaml`.
   - `past_resumes.py` add/list for `profile/past_resumes/index.csv`. `build_resume.py
     --cover` builds cover letters.
   - `fill.py` open/extract/apply/check/next/submit/code/outcome/runs; per-platform handlers
-    in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`, `jazzhr.py`, `ukg.py`, `oracle.py`, `workday.py`). Plans are
+    in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`, `jazzhr.py`, `ukg.py`, `oracle.py`, `workday.py`,
+    `ashby.py`). Plans are
     `jobs/<id>/plan_pageN.json`,
     one per step on multi-step forms (`next` presses a step's Next, never the final
     Submit). Never fills hidden fields; a `secret` answer types a creds.py secret into a
     password field only, never printed or saved. Submit refuses without `--approved` for a
-    platform's first 3 runs (counts in `tracker/platform_runs.json`; platforms the user
-    cleared early are listed there under `auto_ok`). Accounts it creates
+    platform's first 3 runs (counts in `tracker/platform_runs.json`; `review_runs` there sets a
+    smaller number per platform, and platforms the user cleared early are listed under
+    `auto_ok`). Accounts it creates
     are listed (no passwords) in `profile/<platform>_accounts.txt`.
   - `notion.py` check/find/upsert/sync against the tracker mapped in
     `profile/tracker.yaml`; CSV backup in `tracker/applications.csv`.
@@ -89,11 +92,19 @@ Decisions that override the spec (private, gitignored):
   `tracker/platform_runs.json`). Committed and pushed.
 - Phase 4, JazzHR part: `platforms/jazzhr.py`. Review run 1 of 3 submitted and confirmed.
   Committed and pushed.
-- Phase 4, UKG part: `platforms/ukg.py`. Review run 1 of 3 (NCEMC) submitted and
-  confirmed. Committed and pushed.
+- Phase 4, UKG part: `platforms/ukg.py`. Review runs done (7 confirmed by 2026-12-14), so
+  UKG runs now auto-submit. Committed and pushed.
 - Phase 4, Oracle part: `platforms/oracle.py` (Oracle Recruiting Cloud Candidate
-  Experience). Review run 1 of 3 (Ralliant) submitted and confirmed. Committed and pushed.
-  No hand-fill forms are waiting now.
+  Experience). Review runs done (12 confirmed by 2026-12-14), so Oracle runs now
+  auto-submit. Committed and pushed.
+- Phase 4, Ashby part: `platforms/ashby.py` (2026-12-14). Ashby forms were hand-filled 13
+  times before. Tested on live forms without submitting: extract on 5 forms (Absci,
+  Netic, Podium Automation, Hypercubic, Basecamp) and a closed posting; a full fill on
+  Absci (files, location, Yes/No, two education entries, demographic groups), re-run
+  safe. A Submit click with Ashby's request blocked showed the failure box. The user set
+  Ashby to one review run (`review_runs: {"ashby": 1}`); that run (Aevius Labs) submitted
+  and confirmed, so Ashby runs now auto-submit. Full-page screenshots scroll to the top
+  first (a pinned header was painted over the form where the window was scrolled).
 - Phase 2b (Workday): `platforms/workday.py`. Built on Capital One (account,
   My Information, My Experience, Application Questions 1 of 2), which then proved
   ineligible (its form counts F-1 CPT/OPT as sponsorship), so nothing was submitted.
@@ -221,6 +232,27 @@ Decisions that override the spec (private, gitignored):
   "Application Submitted". Sessions can time out on Save and Continue (tab returns to the
   sign-in page): sign in again; finished steps are kept, only the current one is refilled.
   An existing account (T-Mobile) signs in with the shared password.
+- Ashby notes: `jobs.ashbyhq.com/<org>/<uuid>` is the Overview tab; `open` goes to
+  `.../application`. A closed posting keeps its URL and shows "Job not found". Each question
+  is a `[data-field-path]` block (key = that id; `_systemfield_*` for name, email, resume,
+  location, EEOC, data-consent). Radio/checkbox ids carry a per-load prefix, so they are not
+  keys. Required = `_required_` class on the question title; a consent box has no title (its
+  question is the description, option "I agree"). There is no `<form>` element; the Yes/No
+  buttons (`data-option`, chosen = `aria-pressed="true"`) are plain buttons. Location and
+  School are type-ahead comboboxes whose list is the `aria-controls` listbox; School options
+  hold name, country, and domain (one name can match schools in several countries).
+  Typed text that was never picked looks the same in the box, so the handler always types
+  and picks. Dates are react-datepicker boxes that take typed MM/DD/YYYY. The Resume field's
+  upload shows a file chip with "Replace" and prefills nothing; the separate "Autofill from
+  resume" box rewrites answers and is never used. Education entries
+  (`ashby-application-form-input-education-entry`) each have a Delete; "+ Add Education"
+  adds one. Ashby checks nothing in the browser: Submit asks reCAPTCHA Enterprise for an
+  invisible token, then posts at once (empty required fields included), and problems come
+  back in `.ashby-application-form-failure-container` ("We couldn't submit your
+  application ..."). Success replaces the form with `.ashby-application-form-success-container`,
+  worded by each company ("Your application was successfully submitted", Basecamp's long
+  thank-you). Some forms ask for a word "so we know you're a human" (Podium Automation):
+  `extract` flags it and `submit` needs `--approved`.
 - Sites with no handler yet (filled with the local helpers in `tracker/resume_state/helpers/`:
   `form_dump.py`, `form_fill.py` JSON steps, `form_submit.py`):
   - SAP SuccessFactors (`career8.successfactors.com/portalcareer`, e.g. Grainger): account =
@@ -245,7 +277,6 @@ Decisions that override the spec (private, gitignored):
     `spl-dropdown-item > spl-truncate[title]`; State takes 2-letter codes; dates type as
     YYYY-MM-DD; Title/Company/Institution clear unless a suggestion is picked; the message box
     rejects ";". Expired postings show no apply button.
-  - Ashby: question ids are stable, radio ids carry a per-load prefix (select by id suffix).
   - Tesla (`tesla.com/careers/search/job/apply/<req>`): 4 steps, no sign-in, no saved draft;
     the start-date box is read-only (pick it in the calendar); step 4's EEO checkbox enables
     only after its text box is scrolled to the end; an hCaptcha guards Submit. Submit from

@@ -21,8 +21,9 @@ A "secret" answer names a creds.py secret; its value is typed only into password
 never printed or saved.
 
 First-3 rule: until a platform has 3 confirmed submissions, `submit` refuses to run
-without --approved (passed only after the user types "submit"). A platform the user has
-cleared early is listed under "auto_ok" in tracker/platform_runs.json.
+without --approved (passed only after the user types "submit"). In tracker/platform_runs.json,
+"review_runs" gives a platform a smaller number (e.g. {"ashby": 1}) and "auto_ok" lists
+platforms the user cleared outright.
 Exit codes: 0 ok, 1 something failed (see output), 2 usage, 3 needs the user's approval.
 """
 
@@ -67,11 +68,17 @@ def runs() -> dict:
     return load_json(RUNS_FILE, {}) or {}
 
 
+def review_runs(platform: str) -> int:
+    """How many confirmed runs a platform needs before it submits on its own: 3, or the
+    number the user chose for it (`review_runs` in tracker/platform_runs.json)."""
+    return int((runs().get("review_runs") or {}).get(platform, REVIEW_RUNS))
+
+
 def needs_review(platform: str) -> bool:
     """A platform's first runs wait for the user's "submit", unless she has already said
     its runs may go on their own (`auto_ok` in tracker/platform_runs.json)."""
     counts = runs()
-    return counts.get(platform, 0) < REVIEW_RUNS and platform not in counts.get("auto_ok", [])
+    return counts.get(platform, 0) < review_runs(platform) and platform not in counts.get("auto_ok", [])
 
 
 # ---------------------------------------------------------------- browser
@@ -204,10 +211,14 @@ def _capture_parts(page, el, path: Path, top: float, total: float, vh: float) ->
 
 
 def screenshot(page, path: Path, frame=None) -> None:
-    """Full-page shot; for a form embedded in an iframe, just that form."""
+    """Full-page shot; for a form embedded in an iframe, just that form. The page is scrolled
+    to the top first: a pinned header is painted where the window was scrolled to, so on a
+    scrolled page it covers part of the form (Ashby's logo bar over the resume box)."""
     try:
         if frame is not None and frame != page.main_frame and frame_screenshot(page, frame, path):
             return
+        page.evaluate("() => window.scrollTo(0, 0)")
+        page.wait_for_timeout(300)
         page.screenshot(path=str(path), full_page=True)
     except Exception:  # noqa: BLE001
         page.screenshot(path=str(path))
@@ -238,6 +249,8 @@ def print_fields(fields: list[dict]) -> None:
             print(f"      current: {f['value']!r}"[:160])
         if f.get("error"):
             print(f"      ERROR: {f['error'][:160]}")
+        if f.get("flag"):
+            print(f"      FLAG: {f['flag'][:200]}")
 
 
 # ---------------------------------------------------------------- commands
@@ -478,14 +491,29 @@ def finish(job_id: str, folder: Path, page, handler, outcome: dict) -> int:
     return 0 if outcome["status"] == "confirmed" else 1
 
 
+def flagged_fields(folder: Path) -> list[str]:
+    """Questions a handler flagged (wording addressed to AI, or a "so we know you're human"
+    check). The user decides on those, so a form with one never submits on its own."""
+    out = []
+    for path in sorted(folder.glob("fields_page*.json")):
+        doc = load_json(path, {}) or {}
+        out += [f"[{f['key']}] {f['label'][:80]}" for f in doc.get("fields", []) if f.get("flag")]
+    return out
+
+
 def cmd_submit(job_id: str, approved: bool) -> int:
     folder = job_dir(job_id)
     meta = load_json(folder / "meta.json")
     platform = meta.get("platform", "generic")
     done = runs().get(platform, 0)
     if needs_review(platform) and not approved:
-        print(f"Not submitted: {platform} has {done} confirmed run(s); the first {REVIEW_RUNS} need the user's "
+        print(f"Not submitted: {platform} has {done} confirmed run(s); the first {review_runs(platform)} need the user's "
               f"'submit' before rerunning with --approved.")
+        return 3
+    flagged = flagged_fields(folder)
+    if flagged and not approved:
+        print("Not submitted: the form has wording addressed to AI or a human check; ask the user, then rerun "
+              "with --approved:\n  " + "\n  ".join(flagged))
         return 3
     run = load_json(folder / "run.json", {}) or {}
     if run.get("submitted_at"):
