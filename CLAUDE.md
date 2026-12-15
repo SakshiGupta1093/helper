@@ -92,7 +92,7 @@ Decisions that override the spec (private, gitignored):
   `scrape.py` possible_duplicates), past-resume index, and `/log` (2026-12-14). `/log` was
   tested on a throwaway row (LinkedIn link, Applied At LinkedIn kept on later updates, an
   outside resume copied and uploaded, an unknown Applied At refused), then the row was
-  archived.
+  archived. Committed and pushed.
 - Phase 4, iCIMS part (started early while Workday was down): `platforms/icims.py`,
   `fill.py next`, secret answers, account list, iCIMS detection in `scrape.py`. All 3
   review runs submitted and confirmed, so iCIMS runs now auto-submit; two auto runs done.
@@ -124,7 +124,7 @@ Decisions that override the spec (private, gitignored):
   pronoun checkboxes, radios, textarea, EEO), re-run safe; `submit` hands over without
   clicking (button in view, nothing sent) and refuses while a required field is empty;
   `outcome` reads "not submitted yet". No real Lever run yet: the user presses Submit on
-  each, then `fill.py outcome` confirms it.
+  each, then `fill.py outcome` confirms it. Committed and pushed.
 - Phase 2b (Workday): `platforms/workday.py`. Built on Capital One (account,
   My Information, My Experience, Application Questions 1 of 2), which then proved
   ineligible (its form counts F-1 CPT/OPT as sponsorship), so nothing was submitted.
