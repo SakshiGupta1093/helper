@@ -123,8 +123,9 @@ Decisions that override the spec (private, gitignored):
   Zoox, Woven, HRL, Humble); a full fill on Zoox with test values (file, location pick, select,
   pronoun checkboxes, radios, textarea, EEO), re-run safe; `submit` hands over without
   clicking (button in view, nothing sent) and refuses while a required field is empty;
-  `outcome` reads "not submitted yet". No real Lever run yet: the user presses Submit on
-  each, then `fill.py outcome` confirms it. Committed and pushed.
+  `outcome` reads "not submitted yet". The user presses Submit on each, then `fill.py
+  outcome` confirms it; first real run (Cirrus Logic, `jobs.eu.lever.co`, 34 fields) submitted
+  and confirmed 2026-12-14. Committed and pushed.
 - Phase 2b (Workday): `platforms/workday.py`. Built on Capital One (account,
   My Information, My Experience, Application Questions 1 of 2), which then proved
   ineligible (its form counts F-1 CPT/OPT as sponsorship), so nothing was submitted.
