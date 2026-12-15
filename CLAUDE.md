@@ -105,6 +105,7 @@ Decisions that override the spec (private, gitignored):
   Ashby to one review run (`review_runs: {"ashby": 1}`); that run (Aevius Labs) submitted
   and confirmed, so Ashby runs now auto-submit. Full-page screenshots scroll to the top
   first (a pinned header was painted over the form where the window was scrolled).
+  Committed and pushed.
 - Phase 2b (Workday): `platforms/workday.py`. Built on Capital One (account,
   My Information, My Experience, Application Questions 1 of 2), which then proved
   ineligible (its form counts F-1 CPT/OPT as sponsorship), so nothing was submitted.
