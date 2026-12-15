@@ -8,6 +8,9 @@
     outcome(page) -> dict                 report the outcome without clicking anything
     enter_code(page, frame, code) -> dict type an emailed security code, submit again
 
+A handler with USER_SUBMITS = True (Lever) never presses the final Submit: submit() checks the
+form and hands it to the user, and outcome() reads the result afterwards.
+
 Multi-step platforms (iCIMS, Jobvite, UKG, Oracle) also expose:
     next_step(page, frame) -> dict        press the step's Next (never the final Submit)
     owns_tab(url, meta) -> bool           recognize the run's tab after its URL changed
@@ -21,7 +24,7 @@ class FillError(RuntimeError):
     """A field couldn't be filled as planned."""
 
 
-SUPPORTED = ("greenhouse", "icims", "jobvite", "jazzhr", "ukg", "oracle", "workday", "ashby")
+SUPPORTED = ("greenhouse", "icims", "jobvite", "jazzhr", "ukg", "oracle", "workday", "ashby", "lever")
 
 
 def load(platform: str):

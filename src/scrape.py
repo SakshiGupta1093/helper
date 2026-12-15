@@ -108,6 +108,22 @@ def detect_platform(*urls: str) -> str:
     return "generic"
 
 
+def canonical_url(url: str) -> str:
+    """One address per posting, so duplicate checks match: LinkedIn search and collection
+    links (?currentJobId=N) and links with tracking parameters become
+    linkedin.com/jobs/view/N/; Dice job links lose their query."""
+    u = urlparse(url)
+    host = u.netloc.lower()
+    if host.endswith("linkedin.com"):
+        m = re.search(r"/jobs/view/(?:[^/]*-)?(\d{6,})", u.path)
+        jid = (parse_qs(u.query).get("currentJobId") or [None])[0] or (m.group(1) if m else None)
+        if jid and jid.isdigit():
+            return f"https://www.linkedin.com/jobs/view/{jid}/"
+    if host.endswith("dice.com") and "/job-detail/" in u.path:
+        return f"https://www.dice.com{u.path}"
+    return url
+
+
 def redirected_away(url: str, final_url: str) -> bool:
     """True when the posting link bounced to the job list or an error page (usually a closed job)."""
     a, b = urlparse(url), urlparse(final_url)
@@ -555,6 +571,8 @@ def main() -> int:
     p.add_argument("--role")
     p.add_argument("--location")
     a = p.parse_args()
+    if a.url:
+        a.url = canonical_url(a.url)
 
     if a.manual:
         if not (a.company and a.role):

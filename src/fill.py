@@ -74,9 +74,20 @@ def review_runs(platform: str) -> int:
     return int((runs().get("review_runs") or {}).get(platform, REVIEW_RUNS))
 
 
+def user_submits(platform: str) -> bool:
+    """Platforms where the user presses Submit on every run (Lever: a hidden hCaptcha check),
+    so helper's submit only hands the form over and needs no review-run guard."""
+    try:
+        return bool(getattr(platforms.load(platform), "USER_SUBMITS", False))
+    except Exception:  # noqa: BLE001  (a platform without a handler)
+        return False
+
+
 def needs_review(platform: str) -> bool:
     """A platform's first runs wait for the user's "submit", unless she has already said
     its runs may go on their own (`auto_ok` in tracker/platform_runs.json)."""
+    if user_submits(platform):
+        return False
     counts = runs()
     return counts.get(platform, 0) < review_runs(platform) and platform not in counts.get("auto_ok", [])
 
@@ -213,13 +224,17 @@ def _capture_parts(page, el, path: Path, top: float, total: float, vh: float) ->
 def screenshot(page, path: Path, frame=None) -> None:
     """Full-page shot; for a form embedded in an iframe, just that form. The page is scrolled
     to the top first: a pinned header is painted where the window was scrolled to, so on a
-    scrolled page it covers part of the form (Ashby's logo bar over the resume box)."""
+    scrolled page it covers part of the form (Ashby's logo bar over the resume box). The scroll
+    position is put back afterwards, so a puzzle or button shown to the user stays in view."""
     try:
         if frame is not None and frame != page.main_frame and frame_screenshot(page, frame, path):
             return
-        page.evaluate("() => window.scrollTo(0, 0)")
+        y = page.evaluate("() => { const y = window.scrollY; window.scrollTo(0, 0); return y; }")
         page.wait_for_timeout(300)
-        page.screenshot(path=str(path), full_page=True)
+        try:
+            page.screenshot(path=str(path), full_page=True)
+        finally:
+            page.evaluate(f"() => window.scrollTo(0, {y})")
     except Exception:  # noqa: BLE001
         page.screenshot(path=str(path))
 
@@ -571,7 +586,9 @@ def main() -> int:
             counts = runs()
             for name in platforms.SUPPORTED:
                 n = counts.get(name, 0)
-                print(f"{name:<12} {n} submitted{'  (review before submit)' if needs_review(name) else ''}")
+                note = "  (the user presses Submit)" if user_submits(name) else \
+                    "  (review before submit)" if needs_review(name) else ""
+                print(f"{name:<12} {n} submitted{note}")
             return 0
         if a.cmd == "open":
             return cmd_open(a.job_id)

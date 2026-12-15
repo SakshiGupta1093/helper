@@ -30,7 +30,9 @@ Decisions that override the spec (private, gitignored):
     `jobvite.com` URLs are platform `jobvite`; `applytojob.com` URLs are `jazzhr`;
     `recruiting.ultipro.com` URLs are `ukg` (the first path part is the company's tenant);
     `*.oraclecloud.com/hcmUI/CandidateExperience/` URLs are `oracle`; `jobs.ashbyhq.com`
-    URLs and careers pages with `?ashby_jid=` are `ashby`.
+    URLs and careers pages with `?ashby_jid=` are `ashby`. LinkedIn job links (search,
+    collection, tracking) are saved as `linkedin.com/jobs/view/<id>/`; Dice links lose
+    their query.
   - `build_resume.py` compiles + QA (FAIL = must fix, WARN = layout hints; a wrapped skill
     row is only noted, since one page is what matters); private rules in
     `profile/qa_rules.yaml`.
@@ -38,21 +40,26 @@ Decisions that override the spec (private, gitignored):
     --cover` builds cover letters.
   - `fill.py` open/extract/apply/check/next/submit/code/outcome/runs; per-platform handlers
     in `platforms/` (`greenhouse.py`, `icims.py`, `jobvite.py`, `jazzhr.py`, `ukg.py`, `oracle.py`, `workday.py`,
-    `ashby.py`). Plans are
+    `ashby.py`, `lever.py`). Plans are
     `jobs/<id>/plan_pageN.json`,
     one per step on multi-step forms (`next` presses a step's Next, never the final
     Submit). Never fills hidden fields; a `secret` answer types a creds.py secret into a
     password field only, never printed or saved. Submit refuses without `--approved` for a
     platform's first 3 runs (counts in `tracker/platform_runs.json`; `review_runs` there sets a
     smaller number per platform, and platforms the user cleared early are listed under
-    `auto_ok`). Accounts it creates
+    `auto_ok`). A handler with `USER_SUBMITS` (Lever) never presses the final Submit: its
+    `submit` checks the form and hands it over, and `outcome` reads the result. Accounts it creates
     are listed (no passwords) in `profile/<platform>_accounts.txt`.
   - `notion.py` check/find/upsert/sync against the tracker mapped in
-    `profile/tracker.yaml`; CSV backup in `tracker/applications.csv`.
+    `profile/tracker.yaml`; CSV backup in `tracker/applications.csv`. `upsert
+    --applied-at linkedin|handshake|...` records where she applied when it isn't the form's
+    platform (kept in `meta.json`); a `--resume` outside the project is copied into the
+    job folder.
   - `inbox.py` check/code/link: Gmail INBOX read-only, prints only the code or link.
   - `creds.py` (secrets), `doctor.py` (health check), `tools.py` (finds pdflatex),
     `setup_templates.py` (builds `templates/` from `resume_format.md`).
-- `.claude/commands/tailor.md` is the `/tailor` workflow; `apply.md` is `/apply`.
+- `.claude/commands/tailor.md` is the `/tailor` workflow; `apply.md` is `/apply`; `log.md`
+  is `/log` (records an application she submitted herself: Easy Apply, a CAPTCHA form).
 - `profile/` personal data and rules. `profile/past_resumes/` + `index.csv` hold prior
   tailored resumes to start from.
 - `templates/` LaTeX templates (generated, gitignored).
@@ -81,6 +88,11 @@ Decisions that override the spec (private, gitignored):
   in the local CSV. The only Notion note is `notion.py upsert --need`: one line on what the
   user must give or do, shown while a row is "Complete it" and cleared once it is Applied.
   Next: Phase 2b (Workday).
+- Phase 3 (tracker): Notion + CSV (`notion.py`), duplicate checks (`notion.py find`,
+  `scrape.py` possible_duplicates), past-resume index, and `/log` (2026-12-14). `/log` was
+  tested on a throwaway row (LinkedIn link, Applied At LinkedIn kept on later updates, an
+  outside resume copied and uploaded, an unknown Applied At refused), then the row was
+  archived.
 - Phase 4, iCIMS part (started early while Workday was down): `platforms/icims.py`,
   `fill.py next`, secret answers, account list, iCIMS detection in `scrape.py`. All 3
   review runs submitted and confirmed, so iCIMS runs now auto-submit; two auto runs done.
@@ -106,6 +118,13 @@ Decisions that override the spec (private, gitignored):
   and confirmed, so Ashby runs now auto-submit. Full-page screenshots scroll to the top
   first (a pinned header was painted over the form where the window was scrolled).
   Committed and pushed.
+- Phase 4, Lever part: `platforms/lever.py` (2026-12-14). Extract tested on 6 live forms
+  (Tahoe, Emerson Collective (60 fields: cards, references, work-authorization checkboxes),
+  Zoox, Woven, HRL, Humble); a full fill on Zoox with test values (file, location pick, select,
+  pronoun checkboxes, radios, textarea, EEO), re-run safe; `submit` hands over without
+  clicking (button in view, nothing sent) and refuses while a required field is empty;
+  `outcome` reads "not submitted yet". No real Lever run yet: the user presses Submit on
+  each, then `fill.py outcome` confirms it.
 - Phase 2b (Workday): `platforms/workday.py`. Built on Capital One (account,
   My Information, My Experience, Application Questions 1 of 2), which then proved
   ineligible (its form counts F-1 CPT/OPT as sponsorship), so nothing was submitted.
@@ -254,6 +273,25 @@ Decisions that override the spec (private, gitignored):
   worded by each company ("Your application was successfully submitted", Basecamp's long
   thank-you). Some forms ask for a word "so we know you're a human" (Podium Automation):
   `extract` flags it and `submit` needs `--approved`.
+- Lever notes: `jobs.lever.co/<company>/<uuid>` is the posting; `open` goes to `.../apply`.
+  One `form#application-form`; every control has a stable `name`, which is the key
+  (`resume`, `name`, `email`, `phone`, `location`, `org`, `urls[LinkedIn]`, `pronouns`,
+  `opportunityLocationId`, custom cards `cards[<card id>][fieldN]`, `eeo[gender|race|veteran|
+  disability]`). A text box can share a name with a checkbox group (Pronouns' hidden
+  "Custom" box: key `pronouns~text`). Questions sit in `.application-question` blocks;
+  required = a `.required` star in `.application-label` or a `.required-field` box. Card
+  questions are text, textarea, dropdown (`select`, School lists run to ~3,000 options),
+  multiple-choice (radios), and multiple-select (checkboxes; a one-box "Check Here" or
+  consent). The resume upload is read by Lever ("Analyzing resume...", then "Success!") and
+  can fill name, email, and phone, so it goes first; the file name shows in capitals.
+  Current location is a type-ahead box whose suggestions are `.dropdown-location` items
+  ("Seattle, WA, USA"); picking one fills the hidden `selectedLocation`. EEO race can be a
+  select or radios, and a disability answer reveals signature name/date boxes. Submit
+  (`#btn-submit`, a plain button) runs a hidden hCaptcha: from helper's Chrome a click
+  brought up a picture puzzle at once (Tahoe, 2026-12-14, with the request blocked), and a
+  helper Submit on Humble (2026-12-11) failed with "There was an error verifying your
+  application", so the user always presses Submit. Success goes to `.../thanks`
+  ("Application submitted!").
 - Sites with no handler yet (filled with the local helpers in `tracker/resume_state/helpers/`:
   `form_dump.py`, `form_fill.py` JSON steps, `form_submit.py`):
   - SAP SuccessFactors (`career8.successfactors.com/portalcareer`, e.g. Grainger): account =

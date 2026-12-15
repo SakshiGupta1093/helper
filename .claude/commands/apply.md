@@ -14,8 +14,10 @@ narrating each step. Stop only where a step says to. Scripts run as
 Run `fill.py runs`. If it marks the posting's platform "(review before submit)" (fewer
 than 3 submitted runs, or the smaller number set for it, e.g. Ashby: 1), this is a
 **review run**: get an OK on the resume (step 3) and stop before submit (step 7).
-Otherwise it's an **auto run**: no resume OK, no pre-submit wait.
-If `fill.py` doesn't support the platform yet (Greenhouse, Workday, iCIMS, Jobvite, JazzHR, UKG, Oracle Cloud, and Ashby today; see `fill.py runs`),
+Otherwise it's an **auto run**: no resume OK, no pre-submit wait. A platform marked "(the
+user presses Submit)" (Lever) runs like an auto run up to the form, then hands it to the user
+(step 7).
+If `fill.py` doesn't support the platform yet (Greenhouse, Workday, iCIMS, Jobvite, JazzHR, UKG, Oracle Cloud, Ashby, and Lever today; see `fill.py runs`),
 do steps 1 to 3, then tell the user the form needs filling by hand. Record that with
 `--add-note`, and with `--need "Fill <company>'s form yourself: <form URL>. Answers and files: jobs/<job_id>/..."`.
 
@@ -42,7 +44,7 @@ Do `/tailor` steps 4 and 5: tailor the resume, then build it and fix every FAIL 
 ## 4. Open the form and extract fields
 Run `fill.py open <job_id>`, then `fill.py extract <job_id> --page 1`. Read the list. Full
 labels, help text, and options are in `jobs/<job_id>/fields_page1.json`.
-- **Greenhouse**, **JazzHR**, and **Ashby** are one page. **iCIMS**, **Jobvite**, **UKG**, and **Oracle**
+- **Greenhouse**, **JazzHR**, **Ashby**, and **Lever** are one page. **iCIMS**, **Jobvite**, **UKG**, and **Oracle**
   are several steps (see "Multi-step forms" below). Oracle's first step is an email-only
   sign-in; its form can then be a single page ending in SUBMIT.
 - **Ashby** (`jobs.ashbyhq.com`; no account): keys are the questions' `data-field-path` ids.
@@ -55,6 +57,12 @@ labels, help text, and options are in `jobs/<job_id>/fields_page1.json`.
   and entry 2's `<path>#2:<label>` keys (they appear after the click; `apply` re-reads the
   form). Never use the "Autofill from resume" box. Ashby sends the form without checking it,
   so `submit` refuses while any required field is empty.
+- **Lever** (`jobs.lever.co`; no account): keys are the inputs' names (`name`, `email`,
+  `urls[LinkedIn]`, `cards[<id>][fieldN]`, `eeo[gender]`). List the resume first: Lever reads
+  it and fills name, email, and phone. Current location is a type-ahead box:
+  `{"value": "Seattle, WA, USA", "search": "Seattle"}`. Multi-select questions and Pronouns
+  take `"values"`. Lever checks every Submit with a hidden hCaptcha, so the user always
+  presses Submit there (step 7).
 - **Accounts** (iCIMS, UKG; Workday later): create them with the `answers.yaml` email as login and
   the shared password as a `secret` answer (step 5). Never type, print, or save the password
   itself. `fill.py` notes each company in `profile/<platform>_accounts.txt`. An email code or
@@ -172,11 +180,16 @@ then go to step 7.
   - `needs_code`: run `inbox.py code --sender <greenhouse|icims> --since-minutes 15 --wait 180`,
     then `fill.py code <job_id> <code>`. If no code arrives, stop and ask.
   - `captcha`: stop. Ask the user to solve it in helper's Chrome window, then run
-    `fill.py outcome <job_id>`. Never click Submit twice.
+    `fill.py outcome <job_id>`. Never click Submit twice. On a form with a CAPTCHA the final
+    Submit is hers (helper_decisions.md), so set `notion.py upsert <job_id> --need "..."`
+    and add the tab to `tracker/resume_state/open_tabs.md`.
     - JazzHR's "I'm not a robot" checkbox: `submit` returns `captcha` before pressing
-      anything, with the box in view. Ask her to tick it and say done (or, on a review run,
-      tick it before typing "submit"), then run `submit` again. The tick lapses after about
-      2 minutes, so submit right away.
+      anything, with the box in view. She ticks it and presses Submit herself; then run
+      `fill.py outcome <job_id>`.
+    - Lever: `submit` checks that no required field is empty, puts "Submit application" in
+      view, and returns `captcha` without clicking. Set `--need "Press Submit application on
+      <Company>'s Lever form in helper's Chrome (solve the puzzle if one shows)"`. When she
+      says done, run `fill.py outcome <job_id>`; `confirmed` goes to step 8.
   - `errors`: fix the fields and submit again.
     - Review run: if a fix changes an answer, show it and ask again first.
   - `unknown`: run `fill.py outcome <job_id>` (reads the page, clicks nothing). If that

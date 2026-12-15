@@ -4,6 +4,7 @@
     .venv\\Scripts\\python src\\notion.py find --company "Acme" [--url URL]   rows already tracked
     .venv\\Scripts\\python src\\notion.py upsert <job_id> [--status in_progress|not_submitted|applied]
             [--note TEXT | --add-note TEXT] [--need TEXT] [--applied-date today|YYYY-MM-DD] [--resume <pdf>]
+            [--applied-at linkedin|handshake|nuworks|indeed|jobright|website|...]
     .venv\\Scripts\\python src\\notion.py sync                      push rows that didn't reach Notion; pick up
                                                                 rows the user marked Applied herself
 
@@ -15,6 +16,10 @@ otherwise they stay in the CSV.
 form to fill by hand). It goes to the tracker's `need` column while the row isn't applied
 and is cleared when the status becomes applied (or with --need ""). helper only rewrites
 that column when its own text changed, so notes the user typed on other rows stay.
+--applied-at says where the user applied when it isn't the form's platform (e.g. LinkedIn
+Easy Apply, Handshake): a key or option from tracker.yaml's applied_at_values. It is kept
+in meta.json, so later updates keep it. A --resume outside the project is copied into the
+job's folder first (/log, for a file she used herself).
 The token comes from Windows Credential Manager and is never printed.
 """
 
@@ -23,6 +28,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import shutil
 import sys
 import urllib.error
 import urllib.request
@@ -234,19 +240,33 @@ def cmd_find(company: str, url: str | None) -> int:
     return 0
 
 
+def applied_at_option(cfg: dict, value: str) -> str:
+    """A key or option name from tracker.yaml's applied_at_values -> the Notion option."""
+    vals = cfg["applied_at_values"]
+    for key, option in vals.items():
+        if value.lower() in (key.lower(), option.lower()):
+            return option
+    raise NotionError(f"unknown Applied At {value!r}; use one of: " + ", ".join(sorted(set(vals.values()))))
+
+
 def cmd_upsert(job_id: str, status: str | None, note: str | None, add_note: str | None,
-               applied_date: str | None, resume: str | None, need: str | None = None) -> int:
+               applied_date: str | None, resume: str | None, need: str | None = None,
+               applied_at: str | None = None) -> int:
     cfg = config()
     folder = JOBS / job_id
     meta_path = folder / "meta.json"
     if not meta_path.exists():
         raise NotionError(f"no jobs/{job_id}/meta.json")
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if applied_at:
+        meta["applied_at"] = applied_at_option(cfg, applied_at)
+        meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     row = next((r for r in read_csv() if r["job_id"] == job_id), None) or {"job_id": job_id, "note": ""}
     platform = meta.get("platform", "generic")
     row.update({"company": meta.get("company") or "", "role": meta.get("role") or "",
                 "location": meta.get("location") or "", "url": meta.get("url") or "", "platform": platform,
-                "applied_at": cfg["applied_at_values"].get(platform, cfg["applied_at_values"]["default"]),
+                "applied_at": meta.get("applied_at")
+                              or cfg["applied_at_values"].get(platform, cfg["applied_at_values"]["default"]),
                 "notion_page_id": row.get("notion_page_id") or meta.get("notion_page_id", "")})
     if status:
         row["status"] = cfg["status_values"].get(status, status)
@@ -264,7 +284,10 @@ def cmd_upsert(job_id: str, status: str | None, note: str | None, add_note: str 
         pdf = (ROOT / resume) if not Path(resume).is_absolute() else Path(resume)
         if pdf.suffix.lower() != ".pdf" or not pdf.exists():
             raise NotionError(f"resume must be an existing PDF: {resume}")
-        row["resume_file"] = pdf.resolve().relative_to(ROOT).as_posix()
+        pdf = pdf.resolve()
+        if not pdf.is_relative_to(ROOT):  # a file she used herself: keep a copy with the job
+            pdf = Path(shutil.copy2(pdf, folder / pdf.name)).resolve()
+        row["resume_file"] = pdf.relative_to(ROOT).as_posix()
     row["synced"], row["updated_at"] = "no", datetime.now().isoformat(timespec="seconds")
     save_row(row)
     try:
@@ -336,6 +359,7 @@ def main() -> int:
     u.add_argument("--applied-date")
     u.add_argument("--resume")
     u.add_argument("--need", help='one line: what helper needs from the user ("" clears it)')
+    u.add_argument("--applied-at", help="where she applied, if not the form's platform (e.g. linkedin)")
     sub.add_parser("sync")
     a = p.parse_args()
     try:
@@ -344,7 +368,8 @@ def main() -> int:
         if a.cmd == "find":
             return cmd_find(a.company, a.url)
         if a.cmd == "upsert":
-            return cmd_upsert(a.job_id, a.status, a.note, a.add_note, a.applied_date, a.resume, a.need)
+            return cmd_upsert(a.job_id, a.status, a.note, a.add_note, a.applied_date, a.resume, a.need,
+                              a.applied_at)
         return cmd_sync()
     except NotionError as exc:
         print(f"Error: {exc}")
