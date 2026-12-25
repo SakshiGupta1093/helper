@@ -1,7 +1,9 @@
 """Keep the Notion application tracker up to date, with an offline CSV backup.
 
     .venv\\Scripts\\python src\\notion.py check                     token, database, and columns all OK?
-    .venv\\Scripts\\python src\\notion.py find --company "Acme" [--url URL]   rows already tracked
+    .venv\\Scripts\\python src\\notion.py find --company "Acme" [--url URL] [--json]   rows already tracked
+    .venv\\Scripts\\python src\\notion.py set-status (--page <page id> | --job <job_id>) oa|interview|offer|rejected|applied
+            [--add-note TEXT] [--force]                       a status read from her email (/status)
     .venv\\Scripts\\python src\\notion.py upsert <job_id> [--status in_progress|not_submitted|applied]
             [--note TEXT | --add-note TEXT] [--need TEXT] [--applied-date today|YYYY-MM-DD] [--resume <pdf>]
             [--applied-at linkedin|handshake|nuworks|indeed|jobright|website|...]
@@ -16,6 +18,10 @@ otherwise they stay in the CSV.
 form to fill by hand). It goes to the tracker's `need` column while the row isn't applied
 and is cleared when the status becomes applied (or with --need ""). helper only rewrites
 that column when its own text changed, so notes the user typed on other rows stay.
+set-status changes only the Status (and clears helper's need line). It moves a row forward
+(Complete it -> Applied -> OA -> Interview -> Offer) or to Rejected, and refuses to move it
+back, to change an Offer or a Rejected row, or to touch a row it can't find; --force overrides
+that when she says so. --json on find adds each row's page id and job_id for it.
 --applied-at says where the user applied when it isn't the form's platform (e.g. LinkedIn
 Easy Apply, Handshake): a key or option from tracker.yaml's applied_at_values. It is kept
 in meta.json, so later updates keep it. A --resume outside the project is copied into the
@@ -217,7 +223,7 @@ def cmd_check() -> int:
     return 0 if ok else 1
 
 
-def cmd_find(company: str, url: str | None) -> int:
+def cmd_find(company: str, url: str | None, as_json: bool = False) -> int:
     cfg = config()
     c = cfg["columns"]
     filters = [{"property": c["company"], "title": {"contains": company}}]
@@ -225,6 +231,18 @@ def cmd_find(company: str, url: str | None) -> int:
         filters.append({"property": c["url"], "url": {"equals": url}})
     res = api("POST", f"databases/{cfg['database_id']}/query", {"filter": {"or": filters}, "page_size": 50})
     rows = res.get("results", [])
+    if as_json:
+        by_page = {r.get("notion_page_id", "").replace("-", ""): r["job_id"] for r in read_csv() if r.get("notion_page_id")}
+        out = []
+        for r in rows:
+            p = r["properties"]
+            out.append({"page_id": r["id"], "job_id": by_page.get(r["id"].replace("-", ""), ""),
+                        "company": plain(p[c["company"]]), "role": plain(p.get(c["role"], {})),
+                        "status": (p.get(c["status"], {}).get("status") or {}).get("name", ""),
+                        "applied_date": (p.get(c["applied_date"], {}).get("date") or {}).get("start", ""),
+                        "url": p.get(c["url"], {}).get("url") or ""})
+        print(json.dumps(out, indent=1, ensure_ascii=False))
+        return 0
     for r in rows:
         p = r["properties"]
         status = (p.get(c["status"], {}).get("status") or {}).get("name", "")
@@ -237,6 +255,53 @@ def cmd_find(company: str, url: str | None) -> int:
         if r.get("synced") != "yes":
             print(f"  (not yet in Notion) {r['company'][:25]:<25} {r['role'][:45]:<45} {r['status']:<12} {r['url']}")
     print(f"{len(rows)} row(s) in Notion" + (f", {len(local)} in the CSV backup" if local else ""))
+    return 0
+
+
+STAGES = ["in_progress", "applied", "oa", "interview", "offer"]  # forward order; rejected can follow any but offer
+
+
+def cmd_set_status(page_id: str | None, job_id: str | None, status: str, add_note: str | None, force: bool) -> int:
+    cfg = config()
+    c, vals = cfg["columns"], cfg["status_values"]
+    if status not in vals or status in ("in_progress", "not_submitted"):
+        raise NotionError(f"status must be one of: applied, oa, interview, offer, rejected (got {status!r})")
+    target = vals[status]
+    rows = read_csv()
+    norm = lambda x: (x or "").replace("-", "")  # noqa: E731
+    row = next((r for r in rows if (job_id and r["job_id"] == job_id)
+                or (page_id and norm(r.get("notion_page_id")) == norm(page_id))), None)
+    if job_id and not row:
+        raise NotionError(f"no CSV row for job {job_id}")
+    page_id = page_id or (row or {}).get("notion_page_id")
+    if not page_id:
+        raise NotionError(f"job {job_id} has no Notion page yet; run notion.py sync first")
+    props = api("GET", f"pages/{page_id}")["properties"]
+    current = (props.get(c["status"], {}).get("status") or {}).get("name", "")
+    name = f"{plain(props[c['company']])} | {plain(props.get(c['role'], {}))[:50]}"
+    if current == target:
+        print(f"No change: {name} is already {target}")
+        return 0
+    rank = {vals[k]: i for i, k in enumerate(STAGES)}
+    if not force:
+        why = ("it is already an Offer" if current == vals["offer"]
+               else "it is already Rejected" if current == vals["rejected"]
+               else f"that would move it back from {current}" if status != "rejected" and current in rank
+               and rank[target] < rank[current] else "")
+        if why:
+            print(f"Not changed: {name} -> {target}: {why} (--force overrides)")
+            return 2
+    update = {c["status"]: {"status": {"name": target}}}
+    if c.get("need") and row and row.get("need_shown"):
+        update[c["need"]] = {"rich_text": []}  # helper's "what I need from you" line no longer applies
+    api("PATCH", f"pages/{page_id}", {"properties": update})
+    if row:
+        row.update({"status": target, "need": "", "need_shown": "", "synced": "yes",
+                    "updated_at": datetime.now().isoformat(timespec="seconds")})
+        if add_note:
+            row["note"] = (row.get("note", "").rstrip() + f"\n{date.today():%Y-%m-%d}: {add_note}").strip()
+        write_csv(rows)
+    print(f"Notion updated: {name} | {current or '-'} -> {target}" + ("" if row else " (no CSV row; note not kept)"))
     return 0
 
 
@@ -350,6 +415,14 @@ def main() -> int:
     f = sub.add_parser("find")
     f.add_argument("--company", required=True)
     f.add_argument("--url")
+    f.add_argument("--json", action="store_true", help="JSON with page ids and job ids")
+    t = sub.add_parser("set-status")
+    g = t.add_mutually_exclusive_group(required=True)
+    g.add_argument("--page")
+    g.add_argument("--job")
+    t.add_argument("status", help="oa | interview | offer | rejected | applied")
+    t.add_argument("--add-note", help="local CSV note (never written to Notion)")
+    t.add_argument("--force", action="store_true", help="allow moving back or changing an Offer/Rejected row")
     u = sub.add_parser("upsert")
     u.add_argument("job_id")
     u.add_argument("--status")
@@ -366,7 +439,9 @@ def main() -> int:
         if a.cmd == "check":
             return cmd_check()
         if a.cmd == "find":
-            return cmd_find(a.company, a.url)
+            return cmd_find(a.company, a.url, a.json)
+        if a.cmd == "set-status":
+            return cmd_set_status(a.page, a.job, a.status, a.add_note, a.force)
         if a.cmd == "upsert":
             return cmd_upsert(a.job_id, a.status, a.note, a.add_note, a.applied_date, a.resume, a.need,
                               a.applied_at)

@@ -54,12 +54,25 @@ Decisions that override the spec (private, gitignored):
     `profile/tracker.yaml`; CSV backup in `tracker/applications.csv`. `upsert
     --applied-at linkedin|handshake|...` records where she applied when it isn't the form's
     platform (kept in `meta.json`); a `--resume` outside the project is copied into the
-    job folder.
-  - `inbox.py` check/code/link: Gmail INBOX read-only, prints only the code or link.
+    job folder. `set-status --page|--job <oa|interview|offer|rejected>` changes only the
+    Status, moving a row forward or to Rejected (it refuses to move one back or to change an
+    Offer/Rejected row without `--force`); `find --json` gives page ids for it.
+  - `inbox.py` (Gmail INBOX, read-only; nothing is marked read): `code`/`link` print only a
+    verification code or link. `scan` lists the job-application mail since the last `done`
+    (`tracker/inbox_state.json`): application, assessment, and job-board senders, tracked
+    companies, application words in the subject; alerts, newsletters, and sign-in codes left
+    out. Mail with news wording (unfortunately, interview, assessment, offer...) comes with its
+    first lines plus those sentences, the rest with 200 characters; `--signals-only` drops the
+    rest and `--until` ends a date range (catch-up runs). `show <uid>` prints one mail, `done --uid` moves the start point.
+  - `status_task.ps1` runs `claude -p "/status"` headless and appends its report to
+    `tracker/status/STATUS_<date>.md`; `-Install` registers the Windows scheduled task
+    (09:00 and 18:00, only while she is signed in, catches up after a missed time), `-Remove`
+    deletes it.
   - `creds.py` (secrets), `doctor.py` (health check), `tools.py` (finds pdflatex),
     `setup_templates.py` (builds `templates/` from `resume_format.md`).
 - `.claude/commands/tailor.md` is the `/tailor` workflow; `apply.md` is `/apply`; `log.md`
-  is `/log` (records an application she submitted herself: Easy Apply, a CAPTCHA form).
+  is `/log` (records an application she submitted herself: Easy Apply, a CAPTCHA form);
+  `status.md` is `/status` (reads her job mail and sets OA / Interview / Offer / Rejected).
 - `profile/` personal data and rules. `profile/past_resumes/` + `index.csv` hold prior
   tailored resumes to start from.
 - `templates/` LaTeX templates (generated, gitignored).
@@ -93,6 +106,9 @@ Decisions that override the spec (private, gitignored):
   tested on a throwaway row (LinkedIn link, Applied At LinkedIn kept on later updates, an
   outside resume copied and uploaded, an unknown Applied At refused), then the row was
   archived. Committed and pushed.
+- Phase 5, `/status` part (2026-12-24): `inbox.py scan/show/done`, `notion.py set-status`,
+  `/status`, `status_task.ps1` (scheduled twice a day). The user added an "OA" Status option
+  in Notion (it replaced "Followed-up").
 - Phase 4, iCIMS part (started early while Workday was down): `platforms/icims.py`,
   `fill.py next`, secret answers, account list, iCIMS detection in `scrape.py`. All 3
   review runs submitted and confirmed, so iCIMS runs now auto-submit; two auto runs done.
