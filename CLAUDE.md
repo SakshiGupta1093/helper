@@ -108,7 +108,8 @@ Decisions that override the spec (private, gitignored):
   archived. Committed and pushed.
 - Phase 5, `/status` part (2026-12-24): `inbox.py scan/show/done`, `notion.py set-status`,
   `/status`, `status_task.ps1` (scheduled twice a day). The user added an "OA" Status option
-  in Notion (it replaced "Followed-up").
+  in Notion (it replaced "Followed-up"). First scheduled-style run (mail since 12-21) set 22 rows
+  to Rejected; a catch-up from 12-01 ran the same day. Committed and pushed.
 - Phase 4, iCIMS part (started early while Workday was down): `platforms/icims.py`,
   `fill.py next`, secret answers, account list, iCIMS detection in `scrape.py`. All 3
   review runs submitted and confirmed, so iCIMS runs now auto-submit; two auto runs done.
